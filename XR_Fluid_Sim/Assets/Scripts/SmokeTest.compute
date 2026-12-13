@@ -1,0 +1,12 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel Fill
+
+RWStructuredBuffer<uint> result;
+RWStructuredBuffer<uint> counter;
+
+[numthreads(64, 1, 1)]
+void Fill(uint3 id : SV_DispatchThreadID)
+{
+    result[id.x] = id.x * 2;
+    InterlockedAdd(counter[0], 1); // atomics, which your counting sort will need
+}
