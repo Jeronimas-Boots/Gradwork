@@ -1,0 +1,35 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel Spawn
+
+#include "Particle.hlsl"
+
+RWStructuredBuffer<ParticleCore> particles;
+
+uint count;         // total number of particles
+uint width;         // particles along X and Z (footprint of the block)
+float spacing;      // distance between neighbouring particles (metres)
+float3 origin;      // world position of the BOTTOM CENTRE of the block
+
+// Particles are placed on a regular grid, filled layer by layer (x, then z, then y).
+// The last layer may be partially filled so that exactly `count` particles exist.
+[numthreads(64, 1, 1)]
+void Spawn(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count)
+        return;
+
+    uint x = i % width;
+    uint z = (i / width) % width;
+    uint y = i / (width * width);
+
+    float3 local = float3(
+        float(x) - 0.5 * float(width - 1),  // centred on the origin in X
+        float(y) + 0.5,                     // first layer sits half a spacing above the origin
+        float(z) - 0.5 * float(width - 1)   // centred on the origin in Z
+    ) * spacing;
+
+    ParticleCore p = (ParticleCore) 0;
+    p.position = origin + local;
+    particles[i] = p;
+}
