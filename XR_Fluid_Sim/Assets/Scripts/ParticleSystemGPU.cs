@@ -6,22 +6,29 @@ using UnityEngine;
 [StructLayout(LayoutKind.Sequential)]
 public struct ParticleCore
 {
-    public Vector3  position; 
-    public float    density;
-    public Vector3  velocity; 
-    public uint     cell;
+    public Vector3 position;
+    public float density;
+    public Vector3 velocity;
+    public uint cell;
 }
 
 public class ParticleSystemGPU : MonoBehaviour
 {
-    public const int CoreStride = 32;  
-    private const int _groupSize = 64;          
+    public const int CoreStride = 32;
+    private const int _groupSize = 64;
 
     [Header("Spawn")]
     [SerializeField] private ComputeShader _spawnShader;
     [SerializeField, Min(1)] private int _particleCount = 20000;
     [SerializeField, Min(0.001f)] private float _particleSpacing = 0.01f;
     [SerializeField, Min(0)] private int _footprintWidth = 0;
+
+    [Header("Boundary")]
+    [SerializeField] private ComputeShader _boundaryShader;
+    [SerializeField] private bool _confineParticles = true;
+    [SerializeField] private Vector3 _boundaryCenterOffset = Vector3.zero;
+    [SerializeField] private Vector3 _boundarySize = Vector3.one;
+    [SerializeField, Range(0f, 1f)] private float _boundaryRestitution = 1f;
 
     [Header("Debug (editor only)")]
     [SerializeField] private bool _drawGizmos = true;
@@ -36,14 +43,18 @@ public class ParticleSystemGPU : MonoBehaviour
     public event Action<int> Reinitialized;
 
     private Vector3[] _debugPoints;
+    private ComputeShader _cachedBoundaryShader;
+    private int _boundaryKernel = -1;
 
     void OnEnable() => Initialize(_particleCount);
     void OnDisable() => Release();
 
+    void LateUpdate() => ApplyBoundary();
+
     public void Initialize(int count)
     {
         Release();
-        _particleCount = count; 
+        _particleCount = count;
 
         Debug.Assert(Marshal.SizeOf<ParticleCore>() == CoreStride, "ParticleCore does not match the 32-byte HLSL layout");
         Debug.Assert(Marshal.SizeOf<WcsphData>() == WcsphData.Stride, "WcsphData does not match the 16-byte HLSL layout");
@@ -70,6 +81,36 @@ public class ParticleSystemGPU : MonoBehaviour
         _spawnShader.SetFloat("spacing", _particleSpacing);
         _spawnShader.SetVector("origin", transform.position);
         _spawnShader.Dispatch(kernel, Mathf.CeilToInt(_particleCount / (float)_groupSize), 1, 1);
+    }
+
+    /// Keeps particles inside the cuboid. Call after the solver updates particle positions.
+    public void ApplyBoundary()
+    {
+        if (!_confineParticles || Core == null || _boundaryShader == null || _particleCount <= 0)
+            return;
+
+        if (_cachedBoundaryShader != _boundaryShader)
+        {
+            _cachedBoundaryShader = _boundaryShader;
+            _boundaryKernel = _boundaryShader.FindKernel("Constrain");
+        }
+
+        float radius = Mathf.Max(0f, _particleSpacing * 0.4f);
+        Vector3 halfSize = Vector3.Max(_boundarySize * 0.5f, Vector3.one * radius);
+        Vector3 center = transform.position + _boundaryCenterOffset;
+        Vector3 min = center - halfSize + Vector3.one * radius;
+        Vector3 max = center + halfSize - Vector3.one * radius;
+
+        _boundaryShader.SetBuffer(_boundaryKernel, "particles", Core);
+        _boundaryShader.SetInt("count", _particleCount);
+        _boundaryShader.SetVector("boundsMin", min);
+        _boundaryShader.SetVector("boundsMax", max);
+        _boundaryShader.SetFloat("restitution", Mathf.Clamp01(_boundaryRestitution));
+        _boundaryShader.Dispatch(
+            _boundaryKernel,
+            Mathf.CeilToInt(_particleCount / (float)_groupSize),
+            1,
+            1);
     }
 
     void Release()
@@ -110,6 +151,12 @@ public class ParticleSystemGPU : MonoBehaviour
 
     void OnDrawGizmos()
     {
+        if (_confineParticles)
+        {
+            Gizmos.color = Color.yellow;
+            Gizmos.DrawWireCube(transform.position + _boundaryCenterOffset, _boundarySize);
+        }
+
         if (!_drawGizmos || _debugPoints == null) return;
         Gizmos.color = Color.cyan;
         float r = _particleSpacing * 0.4f;

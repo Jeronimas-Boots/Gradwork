@@ -1,0 +1,65 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel Constrain
+#include "Particle.hlsl"
+
+RWStructuredBuffer<ParticleCore> particles;
+
+uint count;
+float3 boundsMin;
+float3 boundsMax;
+float restitution;
+
+[numthreads(64, 1, 1)]
+void Constrain(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count)
+        return;
+
+    ParticleCore particle = particles[i];
+    float3 position = particle.position;
+    float3 velocity = particle.velocity;
+
+    if (position.x < boundsMin.x)
+    {
+        position.x = boundsMin.x;
+        if (velocity.x < 0.0)
+            velocity.x = -velocity.x * restitution;
+    }
+    else if (position.x > boundsMax.x)
+    {
+        position.x = boundsMax.x;
+        if (velocity.x > 0.0)
+            velocity.x = -velocity.x * restitution;
+    }
+
+    if (position.y < boundsMin.y)
+    {
+        position.y = boundsMin.y;
+        if (velocity.y < 0.0)
+            velocity.y = -velocity.y * restitution;
+    }
+    else if (position.y > boundsMax.y)
+    {
+        position.y = boundsMax.y;
+        if (velocity.y > 0.0)
+            velocity.y = -velocity.y * restitution;
+    }
+
+    if (position.z < boundsMin.z)
+    {
+        position.z = boundsMin.z;
+        if (velocity.z < 0.0)
+            velocity.z = -velocity.z * restitution;
+    }
+    else if (position.z > boundsMax.z)
+    {
+        position.z = boundsMax.z;
+        if (velocity.z > 0.0)
+            velocity.z = -velocity.z * restitution;
+    }
+
+    particle.position = position;
+    particle.velocity = velocity;
+    particles[i] = particle;
+}

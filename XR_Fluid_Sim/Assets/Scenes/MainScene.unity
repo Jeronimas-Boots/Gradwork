@@ -422,8 +422,13 @@ MonoBehaviour:
   _particleCount: 20000
   _particleSpacing: 0.01
   _footprintWidth: 0
+  _boundaryShader: {fileID: 7200000, guid: b6f22d4745a2a504ba66c42870cdb752, type: 3}
+  _confineParticles: 1
+  _boundaryCenterOffset: {x: 0, y: 0, z: 0}
+  _boundarySize: {x: 0.5, y: 0.5, z: 0.5}
+  _boundaryRestitution: 1
   _drawGizmos: 1
-  _maxGizmoPoints: 20000
+  _maxGizmoPoints: 4000
 --- !u!1001 &1232509413
 PrefabInstance:
   m_ObjectHideFlags: 0
