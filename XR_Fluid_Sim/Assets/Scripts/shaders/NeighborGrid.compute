@@ -1,0 +1,54 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel ClearCells
+#pragma kernel CountParticles
+#pragma kernel Scatter
+
+#include "Particle.hlsl"
+
+RWStructuredBuffer<ParticleCore> particles;
+RWStructuredBuffer<uint> cellCounts;
+RWStructuredBuffer<uint> cellCursor;
+RWStructuredBuffer<uint> sortedIndices;
+
+uint count;
+uint cellCount;
+uint3 gridDim;
+float cellSize;
+float3 gridOrigin;
+
+[numthreads(256, 1, 1)]
+void ClearCells(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x < cellCount)
+        cellCounts[id.x] = 0;
+}
+
+[numthreads(64, 1, 1)]
+void CountParticles(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count)
+        return;
+
+    ParticleCore particle = particles[i];
+    int3 coord = (int3) floor((particle.position - gridOrigin) / cellSize);
+    coord = clamp(coord, int3(0, 0, 0), (int3) gridDim - 1);
+
+    particle.cell = coord.x + gridDim.x * (coord.y + gridDim.y * coord.z);
+    particles[i] = particle;
+
+    uint previous;
+    InterlockedAdd(cellCounts[particle.cell], 1, previous);
+}
+
+[numthreads(64, 1, 1)]
+void Scatter(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count)
+        return;
+
+    uint offset;
+    InterlockedAdd(cellCursor[particles[i].cell], 1, offset);
+    sortedIndices[offset] = i;
+}

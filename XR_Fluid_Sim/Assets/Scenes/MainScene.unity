@@ -330,6 +330,57 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &964279849
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 964279851}
+  - component: {fileID: 964279850}
+  m_Layer: 0
+  m_Name: NeighbourGridTest
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &964279850
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 964279849}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a98f2dec32b95574dbccd551d794b134, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NeighbourGridTest
+  _particles: {fileID: 1083509920}
+  _gridShader: {fileID: 7200000, guid: 3f61ad13ffa83e64ba1586824bff8596, type: 3}
+  _scanShader: {fileID: 7200000, guid: 3490e19884e4f344997cd7beff7cc87e, type: 3}
+  _queryTestShader: {fileID: 7200000, guid: 9426899819b5a0347aaa8a12d343def0, type: 3}
+  _cellSize: 0.02
+  _testRadius: 0.02
+  _queriesToCheck: 128
+--- !u!4 &964279851
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 964279849}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0.125, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1068275795
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -424,7 +475,7 @@ MonoBehaviour:
   _footprintWidth: 0
   _boundaryShader: {fileID: 7200000, guid: b6f22d4745a2a504ba66c42870cdb752, type: 3}
   _confineParticles: 1
-  _boundaryCenterOffset: {x: 0, y: 0, z: 0}
+  _boundaryCenterOffset: {x: 0, y: 0.25, z: 0}
   _boundarySize: {x: 0.5, y: 0.5, z: 0.5}
   _boundaryRestitution: 1
   _drawGizmos: 1
@@ -3400,3 +3451,4 @@ SceneRoots:
   - {fileID: 1232509413}
   - {fileID: 853682427}
   - {fileID: 1083509919}
+  - {fileID: 964279851}

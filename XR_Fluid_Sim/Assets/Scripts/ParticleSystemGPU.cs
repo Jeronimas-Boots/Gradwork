@@ -46,6 +46,10 @@ public class ParticleSystemGPU : MonoBehaviour
     private ComputeShader _cachedBoundaryShader;
     private int _boundaryKernel = -1;
 
+    public Vector3 BoundaryMin =>
+    transform.position + _boundaryCenterOffset - _boundarySize * 0.5f;
+    public Vector3 BoundarySize => _boundarySize;
+
     void OnEnable() => Initialize(_particleCount);
     void OnDisable() => Release();
 

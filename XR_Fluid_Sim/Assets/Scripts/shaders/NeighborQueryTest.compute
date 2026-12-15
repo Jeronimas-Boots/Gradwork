@@ -1,0 +1,37 @@
+#pragma kernel CountNeighbours
+
+#include "Particle.hlsl"
+#include "NeighborGrid.hlsl"
+
+StructuredBuffer<ParticleCore> particles;
+RWStructuredBuffer<uint> neighbourCounts;
+
+uint count;
+float radius;
+
+[numthreads(64, 1, 1)]
+void CountNeighbours(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= count)
+        return;
+
+    float3 position = particles[i].position;
+    float radiusSquared = radius * radius;
+    uint found = 0;
+
+    NeighbourIterator iterator = InitNeighbourIterator(position);
+    uint neighbourIndex;
+
+    while (NextNeighbour(iterator, neighbourIndex))
+    {
+        if (neighbourIndex == i)
+            continue;
+
+        float3 delta = particles[neighbourIndex].position - position;
+        if (dot(delta, delta) < radiusSquared)
+            found++;
+    }
+
+    neighbourCounts[i] = found;
+}

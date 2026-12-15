@@ -1,0 +1,66 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel ScanBlocks
+#pragma kernel ScanBlockSums
+#pragma kernel AddOffsets
+
+#define GROUP_SIZE 256
+
+StructuredBuffer<uint> cellCounts;
+RWStructuredBuffer<uint> cellStart;
+RWStructuredBuffer<uint> cellEnd;
+RWStructuredBuffer<uint> cellCursor;
+RWStructuredBuffer<uint> blockSums;
+RWStructuredBuffer<uint> blockOffsets;
+
+uint elementCount;
+uint blockCount;
+
+groupshared uint scanValues[GROUP_SIZE];
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void ScanBlocks(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex)
+{
+    uint index = groupId.x * GROUP_SIZE + threadId;
+    scanValues[threadId] = index < elementCount ? cellCounts[index] : 0;
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint offset = 1; offset < GROUP_SIZE; offset <<= 1)
+    {
+        uint add = threadId >= offset ? scanValues[threadId - offset] : 0;
+        GroupMemoryBarrierWithGroupSync();
+        scanValues[threadId] += add;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (index < elementCount)
+        cellStart[index] = scanValues[threadId] - cellCounts[index];
+
+    if (threadId == GROUP_SIZE - 1)
+        blockSums[groupId.x] = scanValues[threadId];
+}
+
+[numthreads(1, 1, 1)]
+void ScanBlockSums(uint3 id : SV_DispatchThreadID)
+{
+    uint total = 0;
+
+    for (uint i = 0; i < blockCount; i++)
+    {
+        uint sum = blockSums[i];
+        blockOffsets[i] = total;
+        total += sum;
+    }
+}
+
+[numthreads(GROUP_SIZE, 1, 1)]
+void AddOffsets(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex)
+{
+    uint index = groupId.x * GROUP_SIZE + threadId;
+    if (index >= elementCount)
+        return;
+
+    uint start = cellStart[index] + blockOffsets[groupId.x];
+    cellStart[index] = start;
+    cellEnd[index] = start + cellCounts[index];
+    cellCursor[index] = start;
+}
