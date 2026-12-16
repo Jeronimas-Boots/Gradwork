@@ -366,6 +366,14 @@ MonoBehaviour:
   _cellSize: 0.02
   _testRadius: 0.02
   _queriesToCheck: 128
+  _selectedParticleIndex: 0
+  _autoRefresh: 1
+  _refreshDelay: 0.25
+  _drawGridSlices: 1
+  _drawParticleSample: 1
+  _maxGizmoPoints: 500
+  _resultState: 0
+  _resultMessage: Not run.
 --- !u!4 &964279851
 Transform:
   m_ObjectHideFlags: 0
@@ -375,7 +383,7 @@ Transform:
   m_GameObject: {fileID: 964279849}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.125, z: 0}
+  m_LocalPosition: {x: 0, y: 0.55700004, z: 1.038}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -435,6 +443,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1083509919}
   - component: {fileID: 1083509920}
+  - component: {fileID: 1083509921}
   m_Layer: 0
   m_Name: SpawParticles
   m_TagString: Untagged
@@ -451,7 +460,7 @@ Transform:
   m_GameObject: {fileID: 1083509918}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: 0, y: 0.432, z: 1.038}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -480,6 +489,24 @@ MonoBehaviour:
   _boundaryRestitution: 1
   _drawGizmos: 1
   _maxGizmoPoints: 4000
+--- !u!114 &1083509921
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1083509918}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 740893d855bfd544b9a4f6ec1ef556e1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ParticleRenderer
+  _particles: {fileID: 1083509920}
+  _material: {fileID: 2100000, guid: 2194b0984d1dbbf4fb469428730d5e5d, type: 2}
+  _particleDiameter: 0.01
+  _drawBounds:
+    m_Center: {x: 0, y: 0, z: 0}
+    m_Extent: {x: 5, y: 5, z: 5}
 --- !u!1001 &1232509413
 PrefabInstance:
   m_ObjectHideFlags: 0
