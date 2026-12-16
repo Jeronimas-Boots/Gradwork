@@ -1,0 +1,125 @@
+#ifndef FLUID_COMMON_INCLUDED
+#define FLUID_COMMON_INCLUDED
+
+#include "Particle.hlsl"
+
+#define FLUID_PI 3.14159265359
+
+float Poly6Kernel(float distance, float smoothingRadius)
+{
+    if (smoothingRadius <= 0.0 || distance < 0.0 || distance >= smoothingRadius)
+        return 0.0;
+
+    float h2 = smoothingRadius * smoothingRadius;
+    float r2 = distance * distance;
+    float difference = h2 - r2;
+    float h9 = h2 * h2 * h2 * smoothingRadius * smoothingRadius * smoothingRadius;
+
+    return (315.0 / (64.0 * FLUID_PI * h9))
+        * difference * difference * difference;
+}
+
+float3 SpikyGradient(float3 displacement, float smoothingRadius)
+{
+    if (smoothingRadius <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+
+    float distance = length(displacement);
+    if (distance <= 1e-6 || distance >= smoothingRadius)
+        return float3(0.0, 0.0, 0.0);
+
+    float difference = smoothingRadius - distance;
+    float h6 = smoothingRadius * smoothingRadius * smoothingRadius
+        * smoothingRadius * smoothingRadius * smoothingRadius;
+    float scale = (-45.0 / (FLUID_PI * h6))
+        * difference * difference / distance;
+
+    // displacement is expected to be position_i - position_j.
+    return scale * displacement;
+}
+
+float ViscosityLaplacian(float distance, float smoothingRadius)
+{
+    if (smoothingRadius <= 0.0 || distance < 0.0 || distance >= smoothingRadius)
+        return 0.0;
+
+    float h6 = smoothingRadius * smoothingRadius * smoothingRadius
+        * smoothingRadius * smoothingRadius * smoothingRadius;
+
+    return (45.0 / (FLUID_PI * h6)) * (smoothingRadius - distance);
+}
+
+float ComputeParticleDensity(
+    StructuredBuffer<ParticleCore> particles,
+    int particleIndex,
+    int particleCount,
+    float particleMass,
+    float smoothingRadius)
+{
+    if (particleIndex < 0 || particleIndex >= particleCount ||
+        particleMass <= 0.0 || smoothingRadius <= 0.0)
+    {
+        return 0.0;
+    }
+
+    float3 position = particles[particleIndex].position;
+    float density = 0.0;
+
+    // Includes the particle's self-contribution, where distance is zero.
+    // Replace this full scan with the project's neighbor-grid cell traversal
+    // for practical performance.
+    for (int neighborIndex = 0; neighborIndex < particleCount; neighborIndex++)
+    {
+        float distance = length(position - particles[neighborIndex].position);
+        density += particleMass * Poly6Kernel(distance, smoothingRadius);
+    }
+
+    return density;
+}
+
+float3 ComputeViscosityAcceleration(
+    StructuredBuffer<ParticleCore> particles,
+    int particleIndex,
+    int particleCount,
+    float particleMass,
+    float viscosity,
+    float smoothingRadius)
+{
+    if (particleIndex < 0 || particleIndex >= particleCount ||
+        particleMass <= 0.0 || viscosity <= 0.0 || smoothingRadius <= 0.0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+
+    ParticleCore particle = particles[particleIndex];
+    float3 acceleration = float3(0.0, 0.0, 0.0);
+
+    // Standard SPH viscosity acceleration:
+    // viscosity * sum_j [ m_j * (v_j - v_i) / density_j * laplacian(W_ij) ].
+    // Replace this full scan with the project's neighbor-grid cell traversal.
+    for (int neighborIndex = 0; neighborIndex < particleCount; neighborIndex++)
+    {
+        if (neighborIndex == particleIndex)
+            continue;
+
+        ParticleCore neighbor = particles[neighborIndex];
+        float distance = length(particle.position - neighbor.position);
+
+        if (distance >= smoothingRadius || neighbor.density <= 1e-6)
+            continue;
+
+        float laplacian = ViscosityLaplacian(distance, smoothingRadius);
+        acceleration += viscosity * particleMass
+            * (neighbor.velocity - particle.velocity)
+            * (laplacian / neighbor.density);
+    }
+
+    return acceleration;
+}
+
+float3 GravityAcceleration(float3 gravity)
+{
+    return gravity;
+}
+
+#endif

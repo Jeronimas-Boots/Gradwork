@@ -1,0 +1,39 @@
+// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel RunTests
+
+#include "FluidCommon.hlsl"
+
+StructuredBuffer<ParticleCore> testParticles;
+RWStructuredBuffer<float4> testResults;
+
+[numthreads(1, 1, 1)]
+void RunTests(uint3 dispatchId : SV_DispatchThreadID)
+{
+    if (dispatchId.x != 0)
+        return;
+
+    float3 spiky = SpikyGradient(float3(0.5, 0.0, 0.0), 1.0);
+    float density = ComputeParticleDensity(testParticles, 0, 2, 1.0, 1.0);
+    float3 viscosity = ComputeViscosityAcceleration(
+        testParticles,
+        0,
+        2,
+        1.0,
+        1.0,
+        1.0);
+    float3 gravity = GravityAcceleration(float3(0.0, -9.81, 0.0));
+
+    testResults[0] = float4(
+        Poly6Kernel(0.0, 1.0),
+        Poly6Kernel(0.5, 1.0),
+        Poly6Kernel(1.0, 1.0),
+        ViscosityLaplacian(0.0, 1.0));
+
+    testResults[1] = float4(
+        spiky.x,
+        ViscosityLaplacian(0.5, 1.0),
+        density,
+        viscosity.x);
+
+    testResults[2] = float4(gravity, 0.0);
+}
