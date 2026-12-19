@@ -53,7 +53,7 @@ public class ParticleSystemGPU : MonoBehaviour
     void OnEnable() => Initialize(_particleCount);
     void OnDisable() => Release();
 
-    void LateUpdate() => ApplyBoundary();
+    //void LateUpdate() => ApplyBoundary();
 
     public void Initialize(int count)
     {

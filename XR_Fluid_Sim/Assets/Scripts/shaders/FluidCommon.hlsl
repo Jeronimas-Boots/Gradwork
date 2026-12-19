@@ -49,12 +49,12 @@ float3 SpikyGradient(float3 displacement, float smoothingRadius)
         return float3(0.0, 0.0, 0.0);
 
     float difference = smoothingRadius - distance;
-    float h6 = smoothingRadius * smoothingRadius * smoothingRadius
+    float smoothingRadius6 = smoothingRadius * smoothingRadius * smoothingRadius
         * smoothingRadius * smoothingRadius * smoothingRadius;
-    float scale = (-45.0 / (FLUID_PI * h6))
+    float scale = (-45.0 / (FLUID_PI * smoothingRadius6))
         * difference * difference / distance;
 
-    // displacement is expected to be position_i - position_j.
+    // displacement is should be position_i - position_j.
     return scale * displacement;
 }
 
@@ -69,12 +69,7 @@ float ViscosityLaplacian(float distance, float smoothingRadius)
     return (45.0 / (FLUID_PI * smoothingRadius6)) * (smoothingRadius - distance);
 }
 
-float ComputeParticleDensity(
-    StructuredBuffer<ParticleCore> particles,
-    int particleIndex,
-    int particleCount,
-    float particleMass,
-    float smoothingRadius)
+float ComputeParticleDensity(StructuredBuffer<ParticleCore> particles, int particleIndex, int particleCount, float particleMass, float smoothingRadius)
 {
     if (particleIndex < 0 || particleIndex >= particleCount ||
         particleMass <= 0.0 || smoothingRadius <= 0.0 ||
@@ -119,16 +114,10 @@ float ComputeParticleDensity(
     return density;
 }
 
-float3 ComputeViscosityAcceleration(
-    StructuredBuffer<ParticleCore> particles,
-    int particleIndex,
-    int particleCount,
-    float particleMass,
-    float viscosity,
-    float smoothingRadius)
+float3 ComputeViscosityAcceleration(StructuredBuffer<ParticleCore> particles, int particleIndex, int particleCount, float particleMass, float kinematicViscosity, float smoothingRadius)
 {
     if (particleIndex < 0 || particleIndex >= particleCount ||
-        particleMass <= 0.0 || viscosity <= 0.0 || smoothingRadius <= 0.0 ||
+        particleMass <= 0.0 || kinematicViscosity <= 0.0 || smoothingRadius <= 0.0 ||
         cellSize <= 0.0 || any(gridDim <= 0))
     {
         return float3(0.0, 0.0, 0.0);
@@ -139,8 +128,8 @@ float3 ComputeViscosityAcceleration(
     int cellReach = (int)ceil(smoothingRadius / cellSize);
     float3 acceleration = float3(0.0, 0.0, 0.0);
 
-    // Standard SPH viscosity acceleration:
-    // viscosity * sum_j [ m_j * (v_j - v_i) / density_j * laplacian(W_ij) ].
+    // Kinematic-viscosity SPH acceleration; kinematicViscosity is in m^2/s.
+    // a_i = nu * sum_j [m_j * (v_j - v_i) / rho_j * laplacian(W_ij)].
     for (int z = -cellReach; z <= cellReach; z++)
     {
         for (int y = -cellReach; y <= cellReach; y++)
@@ -171,7 +160,7 @@ float3 ComputeViscosityAcceleration(
                         continue;
 
                     float laplacian = ViscosityLaplacian(distance, smoothingRadius);
-                    acceleration += viscosity * particleMass
+                    acceleration += kinematicViscosity * particleMass
                         * (neighbor.velocity - particle.velocity)
                         * (laplacian / neighbor.density);
                 }

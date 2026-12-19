@@ -1,0 +1,151 @@
+#pragma kernel ComputeDensityPressure
+#pragma kernel ComputePressureForces
+#pragma kernel Integrate
+
+#include "FluidCommon.hlsl"
+
+StructuredBuffer<ParticleCore> sourceParticles;
+RWStructuredBuffer<ParticleCore> particles;
+RWStructuredBuffer<WcsphData> wcsphData;
+RWStructuredBuffer<ParticleCore> outputParticles;
+
+uint particleCount;
+float particleMass;
+float restDensity;
+float smoothingRadius;
+float soundSpeed;
+float taitExponent;
+float kinematicViscosity;
+float timestep;
+float3 gravity;
+
+float ComputeTaitPressure(float density)
+{
+    if (restDensity <= 0.0 || soundSpeed <= 0.0 || taitExponent <= 0.0)
+        return 0.0;
+
+    float densityRatio = max(density, 0.0) / restDensity;
+    float stiffness = restDensity * soundSpeed * soundSpeed / taitExponent;
+
+    // Clamp tensile pressure to reduce particle clumping at free surfaces.
+    return max(0.0, stiffness * (pow(densityRatio, taitExponent) - 1.0));
+}
+
+[numthreads(64, 1, 1)]
+void ComputeDensityPressure(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint particleIndex = dispatchThreadId.x;
+    if (particleIndex >= particleCount)
+        return;
+
+    ParticleCore particle = sourceParticles[particleIndex];
+    particle.density = ComputeParticleDensity(
+        sourceParticles,
+        (int) particleIndex,
+        (int) particleCount,
+        particleMass,
+        smoothingRadius);
+
+    particles[particleIndex] = particle;
+
+    WcsphData data;
+    data.force = float3(0.0, 0.0, 0.0);
+    data.pressure = ComputeTaitPressure(particle.density);
+    wcsphData[particleIndex] = data;
+}
+
+[numthreads(64, 1, 1)]
+void ComputePressureForces(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint particleIndex = dispatchThreadId.x;
+    if (particleIndex >= particleCount)
+        return;
+
+    ParticleCore particle = particles[particleIndex];
+    float densityI = max(particle.density, 1e-6);
+    float pressureI = wcsphData[particleIndex].pressure;
+    float3 acceleration = GravityAcceleration(gravity);
+
+    if (particleMass > 0.0 &&
+        smoothingRadius > 0.0 &&
+        cellSize > 0.0 &&
+        all(gridDim > 0))
+    {
+        int3 centerCell = GetParticleCell(particle.position);
+        int cellReach = (int) ceil(smoothingRadius / cellSize);
+
+        for (int z = -cellReach; z <= cellReach; z++)
+        {
+            for (int y = -cellReach; y <= cellReach; y++)
+            {
+                for (int x = -cellReach; x <= cellReach; x++)
+                {
+                    int3 cell = centerCell + int3(x, y, z);
+                    if (any(cell < 0) || any(cell >= gridDim))
+                        continue;
+
+                    int cellIndex = GetCellIndex(cell);
+                    int start = (int) cellStart[cellIndex];
+                    int end = (int) cellEnd[cellIndex];
+
+                    for (int entry = start; entry < end; entry++)
+                    {
+                        uint neighborIndex = sortedIndices[entry];
+                        if (neighborIndex >= particleCount || neighborIndex == particleIndex)
+                            continue;
+
+                        ParticleCore neighbor = particles[neighborIndex];
+                        float densityJ = max(neighbor.density, 1e-6);
+                        float3 displacement = particle.position - neighbor.position;
+                        float distance = length(displacement);
+
+                        if (distance >= smoothingRadius || distance <= 1e-6)
+                            continue;
+
+                        float pressureJ = wcsphData[neighborIndex].pressure;
+                        float pressureTerm =
+                            pressureI / (densityI * densityI) +
+                            pressureJ / (densityJ * densityJ);
+
+                        // Symmetric SPH pressure acceleration:
+                        // -sum_j m_j (p_i/rho_i^2 + p_j/rho_j^2) grad(W_ij)
+                        acceleration -= particleMass
+                            * pressureTerm
+                            * SpikyGradient(displacement, smoothingRadius);
+
+                        // Kinematic-viscosity acceleration.
+                        if (kinematicViscosity > 0.0)
+                        {
+                            float laplacian = ViscosityLaplacian(distance, smoothingRadius);
+                            acceleration += kinematicViscosity
+                                * particleMass
+                                * (neighbor.velocity - particle.velocity)
+                                * (laplacian / densityJ);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    WcsphData data = wcsphData[particleIndex];
+    data.force = acceleration;
+    wcsphData[particleIndex] = data;
+}
+
+[numthreads(64, 1, 1)]
+void Integrate(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint particleIndex = dispatchThreadId.x;
+    if (particleIndex >= particleCount || timestep <= 0.0)
+        return;
+
+    ParticleCore particle = particles[particleIndex];
+    float3 acceleration = wcsphData[particleIndex].force;
+
+    // Semi-implicit Euler integration.
+    particle.velocity += acceleration * timestep;
+    particle.position += particle.velocity * timestep;
+
+    outputParticles[particleIndex] = particle;
+}
