@@ -5,17 +5,37 @@
 
 #define FLUID_PI 3.14159265359
 
+StructuredBuffer<uint> cellStart;
+StructuredBuffer<uint> cellEnd;
+StructuredBuffer<uint> sortedIndices;
+
+float3 gridOrigin;
+int3 gridDim;
+float cellSize;
+
+int GetCellIndex(int3 cell)
+{
+    return cell.x + gridDim.x * (cell.y + gridDim.y * cell.z);
+}
+
+int3 GetParticleCell(float3 position)
+{
+    int3 cell = (int3)floor((position - gridOrigin) / cellSize);
+    return clamp(cell, int3(0, 0, 0), gridDim - int3(1, 1, 1));
+}
+
 float Poly6Kernel(float distance, float smoothingRadius)
 {
     if (smoothingRadius <= 0.0 || distance < 0.0 || distance >= smoothingRadius)
         return 0.0;
 
-    float h2 = smoothingRadius * smoothingRadius;
-    float r2 = distance * distance;
-    float difference = h2 - r2;
-    float h9 = h2 * h2 * h2 * smoothingRadius * smoothingRadius * smoothingRadius;
+    float smoothingRadius2 = smoothingRadius * smoothingRadius;
+    float radius2 = distance * distance;
+    float difference = smoothingRadius2 - radius2;
+    float smoothingRadius9 = smoothingRadius2 * smoothingRadius2 * smoothingRadius2
+        * smoothingRadius * smoothingRadius * smoothingRadius;
 
-    return (315.0 / (64.0 * FLUID_PI * h9))
+    return (315.0 / (64.0 * FLUID_PI * smoothingRadius9))
         * difference * difference * difference;
 }
 
@@ -43,10 +63,10 @@ float ViscosityLaplacian(float distance, float smoothingRadius)
     if (smoothingRadius <= 0.0 || distance < 0.0 || distance >= smoothingRadius)
         return 0.0;
 
-    float h6 = smoothingRadius * smoothingRadius * smoothingRadius
+    float smoothingRadius6 = smoothingRadius * smoothingRadius * smoothingRadius
         * smoothingRadius * smoothingRadius * smoothingRadius;
 
-    return (45.0 / (FLUID_PI * h6)) * (smoothingRadius - distance);
+    return (45.0 / (FLUID_PI * smoothingRadius6)) * (smoothingRadius - distance);
 }
 
 float ComputeParticleDensity(
@@ -57,21 +77,43 @@ float ComputeParticleDensity(
     float smoothingRadius)
 {
     if (particleIndex < 0 || particleIndex >= particleCount ||
-        particleMass <= 0.0 || smoothingRadius <= 0.0)
+        particleMass <= 0.0 || smoothingRadius <= 0.0 ||
+        cellSize <= 0.0 || any(gridDim <= 0))
     {
         return 0.0;
     }
 
     float3 position = particles[particleIndex].position;
+    int3 centerCell = GetParticleCell(position);
+    int cellReach = (int)ceil(smoothingRadius / cellSize);
     float density = 0.0;
 
-    // Includes the particle's self-contribution, where distance is zero.
-    // Replace this full scan with the project's neighbor-grid cell traversal
-    // for practical performance.
-    for (int neighborIndex = 0; neighborIndex < particleCount; neighborIndex++)
+    // The reach also supports smoothing radii larger than the grid cell size.
+    for (int z = -cellReach; z <= cellReach; z++)
     {
-        float distance = length(position - particles[neighborIndex].position);
-        density += particleMass * Poly6Kernel(distance, smoothingRadius);
+        for (int y = -cellReach; y <= cellReach; y++)
+        {
+            for (int x = -cellReach; x <= cellReach; x++)
+            {
+                int3 cell = centerCell + int3(x, y, z);
+                if (any(cell < 0) || any(cell >= gridDim))
+                    continue;
+
+                int cellIndex = GetCellIndex(cell);
+                int start = (int)cellStart[cellIndex];
+                int end = (int)cellEnd[cellIndex];
+
+                for (int entry = start; entry < end; entry++)
+                {
+                    int neighborIndex = (int)sortedIndices[entry];
+                    if (neighborIndex < 0 || neighborIndex >= particleCount)
+                        continue;
+
+                    float distance = length(position - particles[neighborIndex].position);
+                    density += particleMass * Poly6Kernel(distance, smoothingRadius);
+                }
+            }
+        }
     }
 
     return density;
@@ -86,32 +128,55 @@ float3 ComputeViscosityAcceleration(
     float smoothingRadius)
 {
     if (particleIndex < 0 || particleIndex >= particleCount ||
-        particleMass <= 0.0 || viscosity <= 0.0 || smoothingRadius <= 0.0)
+        particleMass <= 0.0 || viscosity <= 0.0 || smoothingRadius <= 0.0 ||
+        cellSize <= 0.0 || any(gridDim <= 0))
     {
         return float3(0.0, 0.0, 0.0);
     }
 
     ParticleCore particle = particles[particleIndex];
+    int3 centerCell = GetParticleCell(particle.position);
+    int cellReach = (int)ceil(smoothingRadius / cellSize);
     float3 acceleration = float3(0.0, 0.0, 0.0);
 
     // Standard SPH viscosity acceleration:
     // viscosity * sum_j [ m_j * (v_j - v_i) / density_j * laplacian(W_ij) ].
-    // Replace this full scan with the project's neighbor-grid cell traversal.
-    for (int neighborIndex = 0; neighborIndex < particleCount; neighborIndex++)
+    for (int z = -cellReach; z <= cellReach; z++)
     {
-        if (neighborIndex == particleIndex)
-            continue;
+        for (int y = -cellReach; y <= cellReach; y++)
+        {
+            for (int x = -cellReach; x <= cellReach; x++)
+            {
+                int3 cell = centerCell + int3(x, y, z);
+                if (any(cell < 0) || any(cell >= gridDim))
+                    continue;
 
-        ParticleCore neighbor = particles[neighborIndex];
-        float distance = length(particle.position - neighbor.position);
+                int cellIndex = GetCellIndex(cell);
+                int start = (int)cellStart[cellIndex];
+                int end = (int)cellEnd[cellIndex];
 
-        if (distance >= smoothingRadius || neighbor.density <= 1e-6)
-            continue;
+                for (int entry = start; entry < end; entry++)
+                {
+                    int neighborIndex = (int)sortedIndices[entry];
+                    if (neighborIndex < 0 || neighborIndex >= particleCount ||
+                        neighborIndex == particleIndex)
+                    {
+                        continue;
+                    }
 
-        float laplacian = ViscosityLaplacian(distance, smoothingRadius);
-        acceleration += viscosity * particleMass
-            * (neighbor.velocity - particle.velocity)
-            * (laplacian / neighbor.density);
+                    ParticleCore neighbor = particles[neighborIndex];
+                    float distance = length(particle.position - neighbor.position);
+
+                    if (distance >= smoothingRadius || neighbor.density <= 1e-6)
+                        continue;
+
+                    float laplacian = ViscosityLaplacian(distance, smoothingRadius);
+                    acceleration += viscosity * particleMass
+                        * (neighbor.velocity - particle.velocity)
+                        * (laplacian / neighbor.density);
+                }
+            }
+        }
     }
 
     return acceleration;
