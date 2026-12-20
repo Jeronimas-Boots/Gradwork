@@ -15,7 +15,7 @@ MonoBehaviour:
   _particleMass: 0.001
   _restDensity: 1000
   _smoothingRadius: 0.02
-  _viscosity: 0.1
+  _viscosity: 0.01
   _gravity: {x: 0, y: -9.81, z: 0}
   _fixedTimestep: 0.016666668
   _maxSubsteps: 4

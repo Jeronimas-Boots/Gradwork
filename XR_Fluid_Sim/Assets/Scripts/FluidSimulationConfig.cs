@@ -6,7 +6,7 @@ using UnityEngine;
 public sealed class FluidSimulationConfig : ScriptableObject
 {
     [Header("SPH")]
-    [SerializeField, Min(0.0001f)] private float _particleMass = 0.01f;
+    [SerializeField, Min(0.0001f)] private float _particleMass = 0.001f;
     [SerializeField, Min(0.0001f)] private float _restDensity = 1000f;
     [SerializeField, Min(0.0001f)] private float _smoothingRadius = 0.02f;
     [SerializeField, Min(0f)] private float _viscosity = 0.1f;

@@ -480,15 +480,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ParticleSystemGPU
   _spawnShader: {fileID: 7200000, guid: ac82daf3013bddd40a029d5e14d97d24, type: 3}
-  _particleCount: 20000
-  _particleSpacing: 0.1
+  _particleCount: 1000
+  _particleSpacing: 0.01
   _footprintWidth: 0
   _boundaryShader: {fileID: 7200000, guid: b6f22d4745a2a504ba66c42870cdb752, type: 3}
   _confineParticles: 1
-  _boundaryCenterOffset: {x: 0, y: 0.125, z: 0}
-  _boundarySize: {x: 0.25, y: 0.25, z: 0.25}
-  _boundaryRestitution: 1
-  _drawGizmos: 1
+  _boundaryCenterOffset: {x: 0, y: 0.1, z: 0}
+  _boundarySize: {x: 0.5, y: 0.5, z: 0.5}
+  _boundaryRestitution: 0.3
+  _drawGizmos: 0
   _maxGizmoPoints: 4000
 --- !u!114 &1083509921
 MonoBehaviour:
@@ -515,7 +515,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1083509918}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ba99ee6e579293e47a34297ef4551e2b, type: 3}
   m_Name: 
@@ -528,7 +528,13 @@ MonoBehaviour:
   _soundSpeed: 10
   _taitExponent: 7
   _cflSafety: 0.25
+  _warnOnHighDensity: 1
+  _highDensityRatio: 1.5
+  _densityWarningInterval: 1
+  _wallAccelerationWarningThreshold: 25
+  _wallCheckDistanceInSmoothingRadii: 1
   _logDensityPressureOnce: 1
+  _densityPressureLogAfterSeconds: 0.5
 --- !u!1001 &1232509413
 PrefabInstance:
   m_ObjectHideFlags: 0

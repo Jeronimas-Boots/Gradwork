@@ -14,9 +14,29 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     [SerializeField, Min(1.01f)] private float _taitExponent = 7f;
     [SerializeField, Range(0.01f, 0.5f)] private float _cflSafety = 0.25f;
 
+    [Header("Solver Diagnostics")]
+    [SerializeField] private bool _warnOnHighDensity = true;
+    [SerializeField, Min(1f)] private float _highDensityRatio = 1.1f;
+    [SerializeField, Min(0.1f)] private float _densityWarningInterval = 0.1f;
+    [SerializeField, Min(0f)] private float _wallAccelerationWarningThreshold = 25f;
+    [SerializeField, Min(0f)] private float _wallCheckDistanceInSmoothingRadii = 1f;
+
+    private float _densityWarningElapsed;
+    private bool _densityWarningActive;
+    private int _wallAccelerationHighSampleCount;
+    private bool _wallAccelerationWarningActive;
+    private ParticleCore[] _densityReadback;
+    private WcsphData[] _solverDataReadback;
+
+
     [SerializeField] private bool _logDensityPressureOnce = true;
 
     private bool _hasLoggedDensityPressure;
+
+    [SerializeField, Min(0f)] private float _densityPressureLogAfterSeconds = 0.5f;
+
+    private float _diagnosticElapsed;
+
 
     private NeighbourGrid _grid;
     private ComputeBuffer _workingParticles;
@@ -32,6 +52,12 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     {
         if (_particles == null)
             _particles = GetComponent<ParticleSystemGPU>();
+
+        _diagnosticElapsed = 0f;
+        _hasLoggedDensityPressure = false;
+
+        _densityWarningElapsed = 0f;
+        _densityWarningActive = false;
     }
 
     private void OnDisable()
@@ -71,10 +97,25 @@ public sealed class WcsphSimulation : SharedFluidSimulation
             1,
             1);
 
-        if (_logDensityPressureOnce && !_hasLoggedDensityPressure)
+        bool runSolverDiagnostics = false;
+
+        if (!_warnOnHighDensity)
         {
-            LogDensityPressureOnce();
-            _hasLoggedDensityPressure = true;
+            _densityWarningElapsed = 0f;
+            _densityWarningActive = false;
+            _wallAccelerationHighSampleCount = 0;
+            _wallAccelerationWarningActive = false;
+        }
+        else
+        {
+            _densityWarningElapsed += timestep;
+            float warningInterval = Mathf.Max(_densityWarningInterval, 0.1f);
+
+            if (_densityWarningElapsed >= warningInterval)
+            {
+                _densityWarningElapsed %= warningInterval;
+                runSolverDiagnostics = true;
+            }
         }
 
         _grid.Bind(_solverShader, _pressureKernel);
@@ -86,6 +127,9 @@ public sealed class WcsphSimulation : SharedFluidSimulation
             1,
             1);
 
+        if (runSolverDiagnostics)
+            CheckSolverDiagnostics();
+
         _solverShader.SetBuffer(_integrateKernel, "particles", _workingParticles);
         _solverShader.SetBuffer(_integrateKernel, "wcsphData", _wcsphData);
         _solverShader.SetBuffer(_integrateKernel, "outputParticles", _particles.Core);
@@ -96,6 +140,236 @@ public sealed class WcsphSimulation : SharedFluidSimulation
             1);
     }
 
+    private void CheckSolverDiagnostics()
+    {
+        if (_workingParticles == null ||
+            _wcsphData == null ||
+            _particles == null ||
+            Config == null)
+        {
+            return;
+        }
+
+        if (_densityReadback == null || _densityReadback.Length != _particles.Count)
+            _densityReadback = new ParticleCore[_particles.Count];
+
+        if (_solverDataReadback == null || _solverDataReadback.Length != _particles.Count)
+            _solverDataReadback = new WcsphData[_particles.Count];
+
+        // These readbacks synchronize with the GPU; this diagnostic is throttled.
+        _workingParticles.GetData(_densityReadback);
+        _wcsphData.GetData(_solverDataReadback);
+
+        float densityThreshold = Config.RestDensity * Mathf.Max(_highDensityRatio, 1f);
+        float maxDensity = float.NegativeInfinity;
+        int maxDensityParticle = -1;
+        Vector3 maxDensityPosition = Vector3.zero;
+
+        float maxWallInwardAcceleration = 0f;
+        int maxWallParticle = -1;
+        Vector3 maxWallPosition = Vector3.zero;
+        string maxWallName = string.Empty;
+
+        float particleRadius = Mathf.Max(0f, _particles.Spacing * 0.4f);
+        Vector3 boundsMin = _particles.BoundaryMin + Vector3.one * particleRadius;
+        Vector3 boundsMax = _particles.BoundaryMin + _particles.BoundarySize
+            - Vector3.one * particleRadius;
+        float nearWallDistance = Mathf.Max(
+            particleRadius,
+            Config.SmoothingRadius * Mathf.Max(_wallCheckDistanceInSmoothingRadii, 0f));
+
+        for (int i = 0; i < _densityReadback.Length; i++)
+        {
+            ParticleCore particle = _densityReadback[i];
+            float density = particle.density;
+
+            if (!float.IsNaN(density) && density > maxDensity)
+            {
+                maxDensity = density;
+                maxDensityParticle = i;
+                maxDensityPosition = particle.position;
+            }
+
+            Vector3 acceleration = _solverDataReadback[i].Force;
+            if (float.IsNaN(acceleration.x) || float.IsInfinity(acceleration.x) ||
+                float.IsNaN(acceleration.y) || float.IsInfinity(acceleration.y) ||
+                float.IsNaN(acceleration.z) || float.IsInfinity(acceleration.z))
+            {
+                continue;
+            }
+
+            ConsiderWallAcceleration(
+                particle.position.x - boundsMin.x,
+                boundsMax.x - particle.position.x,
+                acceleration.x,
+                "X-min",
+                "X-max",
+                nearWallDistance,
+                i,
+                particle.position,
+                ref maxWallInwardAcceleration,
+                ref maxWallParticle,
+                ref maxWallPosition,
+                ref maxWallName);
+
+            ConsiderWallAcceleration(
+                particle.position.y - boundsMin.y,
+                boundsMax.y - particle.position.y,
+                acceleration.y,
+                "Y-min",
+                "Y-max",
+                nearWallDistance,
+                i,
+                particle.position,
+                ref maxWallInwardAcceleration,
+                ref maxWallParticle,
+                ref maxWallPosition,
+                ref maxWallName);
+
+            ConsiderWallAcceleration(
+                particle.position.z - boundsMin.z,
+                boundsMax.z - particle.position.z,
+                acceleration.z,
+                "Z-min",
+                "Z-max",
+                nearWallDistance,
+                i,
+                particle.position,
+                ref maxWallInwardAcceleration,
+                ref maxWallParticle,
+                ref maxWallPosition,
+                ref maxWallName);
+        }
+
+        bool densityAboveThreshold =
+            maxDensityParticle >= 0 &&
+            maxDensity >= densityThreshold;
+
+        if (densityAboveThreshold && !_densityWarningActive)
+        {
+            Debug.LogWarning(
+                $"WCSPH density is high: particle {maxDensityParticle} has density " +
+                $"{maxDensity:F3}, above threshold {densityThreshold:F3} " +
+                $"({_highDensityRatio:F2}x rest density), at {maxDensityPosition}.",
+                this);
+        }
+
+        _densityWarningActive = densityAboveThreshold;
+
+        bool wallAccelerationAboveThreshold =
+            maxWallParticle >= 0 &&
+            maxWallInwardAcceleration >= _wallAccelerationWarningThreshold;
+
+        if (wallAccelerationAboveThreshold)
+        {
+            _wallAccelerationHighSampleCount++;
+
+            if (!_wallAccelerationWarningActive &&
+                _wallAccelerationHighSampleCount >= 2)
+            {
+                Debug.LogWarning(
+                    $"WCSPH net acceleration points into {maxWallName}: " +
+                    $"{maxWallInwardAcceleration:F3} units/s² for particle " +
+                    $"{maxWallParticle} at {maxWallPosition}. " +
+                    $"This exceeded the threshold for at least two diagnostic samples.",
+                    this);
+
+                _wallAccelerationWarningActive = true;
+            }
+        }
+        else
+        {
+            _wallAccelerationHighSampleCount = 0;
+            _wallAccelerationWarningActive = false;
+        }
+    }
+
+    private static void ConsiderWallAcceleration(
+        float distanceToMinWall,
+        float distanceToMaxWall,
+        float accelerationComponent,
+        string minWallName,
+        string maxWallName,
+        float nearWallDistance,
+        int particleIndex,
+        Vector3 particlePosition,
+        ref float maxInwardAcceleration,
+        ref int maxParticle,
+        ref Vector3 maxPosition,
+        ref string selectedWallName)
+    {
+        if (distanceToMinWall >= -nearWallDistance &&
+            distanceToMinWall <= nearWallDistance &&
+            accelerationComponent < 0f)
+        {
+            float inwardAcceleration = -accelerationComponent;
+            if (inwardAcceleration > maxInwardAcceleration)
+            {
+                maxInwardAcceleration = inwardAcceleration;
+                maxParticle = particleIndex;
+                maxPosition = particlePosition;
+                selectedWallName = minWallName;
+            }
+        }
+
+        if (distanceToMaxWall >= -nearWallDistance &&
+            distanceToMaxWall <= nearWallDistance &&
+            accelerationComponent > 0f &&
+            accelerationComponent > maxInwardAcceleration)
+        {
+            maxInwardAcceleration = accelerationComponent;
+            maxParticle = particleIndex;
+            maxPosition = particlePosition;
+            selectedWallName = maxWallName;
+        }
+    }
+
+    private void CheckForHighDensity()
+    {
+        if (_workingParticles == null || Config == null)
+            return;
+
+        if (_densityReadback == null || _densityReadback.Length != _particles.Count)
+            _densityReadback = new ParticleCore[_particles.Count];
+
+        // GetData synchronizes with the GPU; this check is intentionally throttled.
+        _workingParticles.GetData(_densityReadback);
+
+        float threshold = Config.RestDensity * Mathf.Max(_highDensityRatio, 1f);
+        float maxDensity = float.NegativeInfinity;
+        int maxDensityParticle = -1;
+        Vector3 maxDensityPosition = Vector3.zero;
+
+        for (int i = 0; i < _densityReadback.Length; i++)
+        {
+            float density = _densityReadback[i].density;
+
+            if (float.IsNaN(density))
+                continue;
+
+            if (density > maxDensity)
+            {
+                maxDensity = density;
+                maxDensityParticle = i;
+                maxDensityPosition = _densityReadback[i].position;
+            }
+        }
+
+        bool aboveThreshold =
+            maxDensityParticle >= 0 &&
+            maxDensity >= threshold;
+
+        if (aboveThreshold && !_densityWarningActive)
+        {
+            Debug.LogWarning(
+                $"WCSPH density is high: particle {maxDensityParticle} has density " +
+                $"{maxDensity:F3}, above the warning threshold {threshold:F3} " +
+                $"({_highDensityRatio:F2}x rest density), at {maxDensityPosition}.",
+                this);
+        }
+
+        _densityWarningActive = aboveThreshold;
+    }
 
     private void LogDensityPressureOnce()
     {
@@ -235,6 +509,11 @@ public sealed class WcsphSimulation : SharedFluidSimulation
         _solverShader.SetFloat("kinematicViscosity", Config.Viscosity);
         _solverShader.SetFloat("timestep", timestep);
         _solverShader.SetVector("gravity", Config.Gravity);
+        _solverShader.SetVector("wallMin", _particles.ConfinementMin);
+        _solverShader.SetVector("wallMax", _particles.ConfinementMax);
+        _solverShader.SetInt(
+            "useWallMirrors",
+            _particles.ConfineParticles ? 1 : 0);
     }
 
     private float GetStableTimestep()

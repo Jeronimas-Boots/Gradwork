@@ -53,6 +53,30 @@ public class ParticleSystemGPU : MonoBehaviour
     void OnEnable() => Initialize(_particleCount);
     void OnDisable() => Release();
 
+    public bool ConfineParticles => _confineParticles;
+
+    public Vector3 ConfinementMin
+    {
+        get
+        {
+            float radius = Mathf.Max(0f, _particleSpacing * 0.4f);
+            Vector3 halfSize = Vector3.Max(_boundarySize * 0.5f, Vector3.one * radius);
+            Vector3 center = transform.position + _boundaryCenterOffset;
+            return center - halfSize + Vector3.one * radius;
+        }
+    }
+
+    public Vector3 ConfinementMax
+    {
+        get
+        {
+            float radius = Mathf.Max(0f, _particleSpacing * 0.4f);
+            Vector3 halfSize = Vector3.Max(_boundarySize * 0.5f, Vector3.one * radius);
+            Vector3 center = transform.position + _boundaryCenterOffset;
+            return center + halfSize - Vector3.one * radius;
+        }
+    }
+
     //void LateUpdate() => ApplyBoundary();
 
     public void Initialize(int count)
@@ -99,11 +123,8 @@ public class ParticleSystemGPU : MonoBehaviour
             _boundaryKernel = _boundaryShader.FindKernel("Constrain");
         }
 
-        float radius = Mathf.Max(0f, _particleSpacing * 0.4f);
-        Vector3 halfSize = Vector3.Max(_boundarySize * 0.5f, Vector3.one * radius);
-        Vector3 center = transform.position + _boundaryCenterOffset;
-        Vector3 min = center - halfSize + Vector3.one * radius;
-        Vector3 max = center + halfSize - Vector3.one * radius;
+        Vector3 min = ConfinementMin;
+        Vector3 max = ConfinementMax;
 
         _boundaryShader.SetBuffer(_boundaryKernel, "particles", Core);
         _boundaryShader.SetInt("count", _particleCount);

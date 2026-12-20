@@ -12,6 +12,9 @@ StructuredBuffer<uint> sortedIndices;
 float3 gridOrigin;
 int3 gridDim;
 float cellSize;
+float3 wallMin;
+float3 wallMax;
+uint useWallMirrors;
 
 int GetCellIndex(int3 cell)
 {
@@ -69,6 +72,83 @@ float ViscosityLaplacian(float distance, float smoothingRadius)
     return (45.0 / (FLUID_PI * smoothingRadius6)) * (smoothingRadius - distance);
 }
 
+int3 GetActiveWallSides(float3 position, float supportRadius)
+{
+    int3 sides = int3(0, 0, 0);
+
+    if (useWallMirrors == 0 || supportRadius <= 0.0)
+        return sides;
+
+    float distanceToMin = position.x - wallMin.x;
+    float distanceToMax = wallMax.x - position.x;
+    if (distanceToMin <= supportRadius && distanceToMin <= distanceToMax)
+        sides.x = -1;
+    else if (distanceToMax <= supportRadius)
+        sides.x = 1;
+
+    distanceToMin = position.y - wallMin.y;
+    distanceToMax = wallMax.y - position.y;
+    if (distanceToMin <= supportRadius && distanceToMin <= distanceToMax)
+        sides.y = -1;
+    else if (distanceToMax <= supportRadius)
+        sides.y = 1;
+
+    distanceToMin = position.z - wallMin.z;
+    distanceToMax = wallMax.z - position.z;
+    if (distanceToMin <= supportRadius && distanceToMin <= distanceToMax)
+        sides.z = -1;
+    else if (distanceToMax <= supportRadius)
+        sides.z = 1;
+
+    return sides;
+}
+
+float ComputeMirrorDensity(
+    float3 position,
+    float3 neighborPosition,
+    int3 wallSides,
+    float particleMass,
+    float smoothingRadius)
+{
+    if (wallSides.x == 0 && wallSides.y == 0 && wallSides.z == 0)
+        return 0.0;
+
+    float density = 0.0;
+
+    // Include single-face and combined corner reflections.
+    for (int mask = 1; mask < 8; mask++)
+    {
+        if (((mask & 1) != 0 && wallSides.x == 0) ||
+            ((mask & 2) != 0 && wallSides.y == 0) ||
+            ((mask & 4) != 0 && wallSides.z == 0))
+        {
+            continue;
+        }
+
+        float3 mirrorPosition = neighborPosition;
+
+        if ((mask & 1) != 0)
+            mirrorPosition.x = wallSides.x < 0
+            ? 2.0 * wallMin.x - mirrorPosition.x
+            : 2.0 * wallMax.x - mirrorPosition.x;
+
+        if ((mask & 2) != 0)
+            mirrorPosition.y = wallSides.y < 0
+            ? 2.0 * wallMin.y - mirrorPosition.y
+            : 2.0 * wallMax.y - mirrorPosition.y;
+
+        if ((mask & 4) != 0)
+            mirrorPosition.z = wallSides.z < 0
+            ? 2.0 * wallMin.z - mirrorPosition.z
+            : 2.0 * wallMax.z - mirrorPosition.z;
+
+        float distance = length(position - mirrorPosition);
+        density += particleMass * Poly6Kernel(distance, smoothingRadius);
+    }
+
+    return density;
+}
+
 float ComputeParticleDensity(StructuredBuffer<ParticleCore> particles, int particleIndex, int particleCount, float particleMass, float smoothingRadius)
 {
     if (particleIndex < 0 || particleIndex >= particleCount ||
@@ -80,10 +160,10 @@ float ComputeParticleDensity(StructuredBuffer<ParticleCore> particles, int parti
 
     float3 position = particles[particleIndex].position;
     int3 centerCell = GetParticleCell(position);
+    int3 wallSides = GetActiveWallSides(position, smoothingRadius);
     int cellReach = (int)ceil(smoothingRadius / cellSize);
     float density = 0.0;
 
-    // The reach also supports smoothing radii larger than the grid cell size.
     for (int z = -cellReach; z <= cellReach; z++)
     {
         for (int y = -cellReach; y <= cellReach; y++)
@@ -104,8 +184,16 @@ float ComputeParticleDensity(StructuredBuffer<ParticleCore> particles, int parti
                     if (neighborIndex < 0 || neighborIndex >= particleCount)
                         continue;
 
-                    float distance = length(position - particles[neighborIndex].position);
+                    ParticleCore neighbor = particles[neighborIndex];
+                    float distance = length(position - neighbor.position);
+
                     density += particleMass * Poly6Kernel(distance, smoothingRadius);
+                    density += ComputeMirrorDensity(
+                        position,
+                        neighbor.position,
+                        wallSides,
+                        particleMass,
+                        smoothingRadius);
                 }
             }
         }
