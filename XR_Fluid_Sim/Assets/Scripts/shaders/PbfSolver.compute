@@ -1,0 +1,362 @@
+#pragma kernel PredictPositions
+#pragma kernel ComputeLambdas
+#pragma kernel ComputePositionDeltas
+#pragma kernel ApplyPositionDeltas
+#pragma kernel UpdatePositionsAndVelocities
+#pragma kernel ApplyXsphViscosity
+#pragma kernel CaptureOriginalPositions
+
+#include "FluidCommon.hlsl"
+
+RWStructuredBuffer<ParticleCore> particles;
+RWStructuredBuffer<PbfData> pbfData;
+RWStructuredBuffer<float3> originalPositions;
+
+uint particleCount;
+float particleMass;
+float restDensity;
+float smoothingRadius;
+float timestep;
+float3 gravity;
+float lambdaEpsilon;
+float xsphCoefficient;
+
+[numthreads(64, 1, 1)]
+void CaptureOriginalPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    originalPositions[index] = particles[index].position;
+}
+
+[numthreads(64, 1, 1)]
+void PredictPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    ParticleCore particle = particles[index];
+
+    float3 predictedVelocity = particle.velocity + timestep * GravityAcceleration(gravity);
+    float3 predictedPosition = particle.position + timestep * predictedVelocity;
+
+    pbfData[index].predicted = predictedPosition;
+    particle.position = predictedPosition;
+    particles[index] = particle;
+}
+
+float3 MirrorPosition(float3 p, int3 wallSides, int mask)
+{
+    if ((mask & 1) != 0)
+        p.x = wallSides.x < 0 ? 2.0 * wallMin.x - p.x : 2.0 * wallMax.x - p.x;
+    if ((mask & 2) != 0)
+        p.y = wallSides.y < 0 ? 2.0 * wallMin.y - p.y : 2.0 * wallMax.y - p.y;
+    if ((mask & 4) != 0)
+        p.z = wallSides.z < 0 ? 2.0 * wallMin.z - p.z : 2.0 * wallMax.z - p.z;
+    return p;
+}
+
+// Linear part of the reflection: flips the masked axes of a vector.
+float3 ReflectVector(float3 v, int mask)
+{
+    if ((mask & 1) != 0)
+        v.x = -v.x;
+    if ((mask & 2) != 0)
+        v.y = -v.y;
+    if ((mask & 4) != 0)
+        v.z = -v.z;
+    return v;
+}
+
+[numthreads(64, 1, 1)]
+void ComputeLambdas(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    if (particleMass <= 0.0 || restDensity <= 0.0 || smoothingRadius <= 0.0 ||
+        cellSize <= 0.0 || any(gridDim <= 0))
+    {
+        pbfData[index].lambda = 0.0;
+        return;
+    }
+
+    float3 position = pbfData[index].predicted;
+    int3 centerCell = GetParticleCell(position);
+    int3 wallSides = GetActiveWallSides(position, smoothingRadius);
+    bool hasMirrors = any(wallSides != 0);
+    int cellReach = (int) ceil(smoothingRadius / cellSize);
+
+    // C_i = (m / rho0) * S_i - 1, where S_i = sum_j W_ij (real + mirrored neighbors).
+    float kernelSum = 0.0;
+    float3 gradientI = float3(0.0, 0.0, 0.0); // dS_i / dp_i
+    float neighborGradientSqSum = 0.0; // sum over j != i of |dS_i / dp_j|^2
+
+    for (int z = -cellReach; z <= cellReach; z++)
+    {
+        for (int y = -cellReach; y <= cellReach; y++)
+        {
+            for (int x = -cellReach; x <= cellReach; x++)
+            {
+                int3 cell = centerCell + int3(x, y, z);
+                if (any(cell < 0) || any(cell >= gridDim))
+                    continue;
+
+                int cellIndex = GetCellIndex(cell);
+                int start = (int) cellStart[cellIndex];
+                int end = (int) cellEnd[cellIndex];
+
+                for (int entry = start; entry < end; entry++)
+                {
+                    int neighborIndex = (int) sortedIndices[entry];
+                    if (neighborIndex < 0 || neighborIndex >= (int) particleCount)
+                        continue;
+
+                    float3 neighborPosition = pbfData[neighborIndex].predicted;
+                    float3 displacement = position - neighborPosition;
+                    float distance = length(displacement);
+
+                    // Real neighbor (includes self, which adds W(0) to the density).
+                    kernelSum += Poly6Kernel(distance, smoothingRadius);
+                    float3 direct = SpikyGradient(displacement, smoothingRadius);
+
+                    // Mirrored copies of this neighbor across the nearby walls.
+                    float3 mirrorGradient = float3(0.0, 0.0, 0.0);
+                    float3 mirrorGradientReflected = float3(0.0, 0.0, 0.0);
+
+                    if (hasMirrors)
+                    {
+                        for (int mask = 1; mask < 8; mask++)
+                        {
+                            if (((mask & 1) != 0 && wallSides.x == 0) ||
+                                ((mask & 2) != 0 && wallSides.y == 0) ||
+                                ((mask & 4) != 0 && wallSides.z == 0))
+                            {
+                                continue;
+                            }
+
+                            float3 mirrorDisplacement =
+                                position - MirrorPosition(neighborPosition, wallSides, mask);
+
+                            kernelSum += Poly6Kernel(length(mirrorDisplacement), smoothingRadius);
+
+                            float3 g = SpikyGradient(mirrorDisplacement, smoothingRadius);
+                            mirrorGradient += g;
+                            mirrorGradientReflected += ReflectVector(g, mask);
+                        }
+                    }
+
+                    // Gradient w.r.t. p_i (as the kernel center).
+                    gradientI += direct + mirrorGradient;
+
+                    // Gradient w.r.t. p_j: the direct term and every mirror image move with p_j.
+                    float3 neighborGradient = -(direct + mirrorGradientReflected);
+
+                    if (neighborIndex == (int) index)
+                        gradientI += neighborGradient; // own mirror image also depends on p_i
+                    else
+                        neighborGradientSqSum += dot(neighborGradient, neighborGradient);
+                }
+            }
+        }
+    }
+
+    float gradientScale = particleMass / restDensity;
+    float density = particleMass * kernelSum;
+    particles[index].density = density;
+    float constraint = max(density / restDensity - 1.0, 0.0);
+
+    gradientI *= gradientScale;
+    float denominator = dot(gradientI, gradientI)
+        + gradientScale * gradientScale * neighborGradientSqSum
+        + lambdaEpsilon;
+
+    pbfData[index].lambda = -constraint / max(denominator, 1e-6);
+}
+
+bool IsMirrorMaskActive(int3 wallSides, int mask)
+{
+    return !(((mask & 1) != 0 && wallSides.x == 0) ||
+             ((mask & 2) != 0 && wallSides.y == 0) ||
+             ((mask & 4) != 0 && wallSides.z == 0));
+}
+
+[numthreads(64, 1, 1)]
+void ComputePositionDeltas(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    if (particleMass <= 0.0 || restDensity <= 0.0 || smoothingRadius <= 0.0 ||
+        cellSize <= 0.0 || any(gridDim <= 0))
+    {
+        pbfData[index].deltaP = float3(0.0, 0.0, 0.0);
+        return;
+    }
+
+    float3 position = pbfData[index].predicted;
+    float lambdaI = pbfData[index].lambda;
+    int3 centerCell = GetParticleCell(position);
+    int3 wallSides = GetActiveWallSides(position, smoothingRadius);
+    bool hasMirrors = any(wallSides != 0);
+    int cellReach = (int) ceil(smoothingRadius / cellSize);
+
+    // dp_i = (m / rho0) * sum_j (lambda_i + lambda_j) * gradW(p_i - p_j)
+    float3 correction = float3(0.0, 0.0, 0.0);
+
+    for (int z = -cellReach; z <= cellReach; z++)
+    {
+        for (int y = -cellReach; y <= cellReach; y++)
+        {
+            for (int x = -cellReach; x <= cellReach; x++)
+            {
+                int3 cell = centerCell + int3(x, y, z);
+                if (any(cell < 0) || any(cell >= gridDim))
+                    continue;
+
+                int cellIndex = GetCellIndex(cell);
+                int start = (int) cellStart[cellIndex];
+                int end = (int) cellEnd[cellIndex];
+
+                for (int entry = start; entry < end; entry++)
+                {
+                    int neighborIndex = (int) sortedIndices[entry];
+                    if (neighborIndex < 0 || neighborIndex >= (int) particleCount)
+                        continue;
+
+                    float3 neighborPosition = pbfData[neighborIndex].predicted;
+                    float lambdaSum = lambdaI + pbfData[neighborIndex].lambda;
+
+                    // Real neighbor (the self term is zero) plus its mirror images,
+                    // which carry the same lambda as the particle they reflect.
+                    float3 gradient = SpikyGradient(position - neighborPosition, smoothingRadius);
+
+                    if (hasMirrors)
+                    {
+                        for (int mask = 1; mask < 8; mask++)
+                        {
+                            if (!IsMirrorMaskActive(wallSides, mask))
+                                continue;
+
+                            gradient += SpikyGradient(
+                                position - MirrorPosition(neighborPosition, wallSides, mask),
+                                smoothingRadius);
+                        }
+                    }
+
+                    correction += lambdaSum * gradient;
+                }
+            }
+        }
+    }
+
+    pbfData[index].deltaP = (particleMass / restDensity) * correction;
+}
+
+[numthreads(64, 1, 1)]
+void ApplyPositionDeltas(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    float3 correctedPosition = pbfData[index].predicted + pbfData[index].deltaP;
+    
+    pbfData[index].predicted = correctedPosition;
+
+    ParticleCore particle = particles[index];
+    particle.position = correctedPosition;
+    particles[index] = particle;
+}
+
+[numthreads(64, 1, 1)]
+void UpdatePositionsAndVelocities(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    ParticleCore particle = particles[index];
+    float3 correctedPosition = pbfData[index].predicted;
+
+    float3 velocity = particle.velocity;
+    if (timestep > 0.0)
+        velocity = (correctedPosition - originalPositions[index]) / timestep;
+
+    particle.position = correctedPosition;
+    particle.velocity = velocity;
+    particles[index] = particle;
+
+    // deltaP is no longer needed after ApplyPositionDeltas, so it holds a
+    // read-only snapshot of the raw velocity for ApplyXsphViscosity.
+    pbfData[index].deltaP = velocity;
+}
+
+[numthreads(64, 1, 1)]
+void ApplyXsphViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    // UpdatePositionsAndVelocities already wrote the raw velocity.
+    if (xsphCoefficient <= 0.0 || particleMass <= 0.0 || smoothingRadius <= 0.0 ||
+        cellSize <= 0.0 || any(gridDim <= 0))
+    {
+        return;
+    }
+
+    float3 position = particles[index].position;
+    float3 velocity = pbfData[index].deltaP;
+    int3 centerCell = GetParticleCell(position);
+    int cellReach = (int) ceil(smoothingRadius / cellSize);
+
+    // v_i' = v_i + c * sum_j (m / rho_j) * (v_j - v_i) * W(p_i - p_j)
+    float3 smoothing = float3(0.0, 0.0, 0.0);
+
+    for (int z = -cellReach; z <= cellReach; z++)
+    {
+        for (int y = -cellReach; y <= cellReach; y++)
+        {
+            for (int x = -cellReach; x <= cellReach; x++)
+            {
+                int3 cell = centerCell + int3(x, y, z);
+                if (any(cell < 0) || any(cell >= gridDim))
+                    continue;
+
+                int cellIndex = GetCellIndex(cell);
+                int start = (int) cellStart[cellIndex];
+                int end = (int) cellEnd[cellIndex];
+
+                for (int entry = start; entry < end; entry++)
+                {
+                    int neighborIndex = (int) sortedIndices[entry];
+                    if (neighborIndex < 0 || neighborIndex >= (int) particleCount ||
+                        neighborIndex == (int) index)
+                    {
+                        continue;
+                    }
+
+                    float distance = length(position - particles[neighborIndex].position);
+                    if (distance >= smoothingRadius)
+                        continue;
+
+                    float neighborDensity = particles[neighborIndex].density;
+                    if (neighborDensity <= 1e-6)
+                        neighborDensity = restDensity;
+
+                    smoothing += (particleMass / neighborDensity)
+                        * (pbfData[neighborIndex].deltaP - velocity)
+                        * Poly6Kernel(distance, smoothingRadius);
+                }
+            }
+        }
+    }
+
+    particles[index].velocity = velocity + xsphCoefficient * smoothing;
+}
