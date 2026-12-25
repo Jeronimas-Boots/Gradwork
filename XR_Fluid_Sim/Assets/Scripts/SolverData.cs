@@ -7,19 +7,22 @@ public struct WcsphData
 {
     public const int Stride = 16;
 
-    public Vector3 Force;       // pressure + viscosity + gravity
-    public float Pressure;      // Tait equation of state
+    public Vector3 Force;
+    public float Pressure;
 }
 
-// PBF only: 32 bytes per particle.
+// PBF only: 48 bytes per particle.
 [StructLayout(LayoutKind.Sequential)]
 public struct PbfData
 {
-    public const int Stride = 32;
+    public const int Stride = 48;
 
-    public Vector3 predicted;  // x*
-    public float lambda;       // constraint scaling factor
+    public Vector3 predicted;
+    public float lambda;
 
-    public Vector3 deltaP;     // position correction
+    public Vector3 deltaP;
     public float pad;
+
+    public Vector3 impactVelocity;
+    public uint impactMask;
 }

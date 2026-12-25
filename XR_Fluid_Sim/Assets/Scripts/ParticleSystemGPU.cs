@@ -54,6 +54,7 @@ public class ParticleSystemGPU : MonoBehaviour
     void OnDisable() => Release();
 
     public bool ConfineParticles => _confineParticles;
+    public float BoundaryRestitution => Mathf.Clamp01(_boundaryRestitution);
 
     public Vector3 ConfinementMin
     {

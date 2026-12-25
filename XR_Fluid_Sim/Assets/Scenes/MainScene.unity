@@ -444,6 +444,7 @@ GameObject:
   - component: {fileID: 1083509919}
   - component: {fileID: 1083509920}
   - component: {fileID: 1083509921}
+  - component: {fileID: 1083509924}
   - component: {fileID: 1083509922}
   - component: {fileID: 1083509923}
   m_Layer: 0
@@ -481,13 +482,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ParticleSystemGPU
   _spawnShader: {fileID: 7200000, guid: ac82daf3013bddd40a029d5e14d97d24, type: 3}
-  _particleCount: 75000
+  _particleCount: 7500
   _particleSpacing: 0.01
   _footprintWidth: 0
   _boundaryShader: {fileID: 7200000, guid: b6f22d4745a2a504ba66c42870cdb752, type: 3}
   _confineParticles: 1
-  _boundaryCenterOffset: {x: 0, y: 0, z: 0}
-  _boundarySize: {x: 1, y: 1, z: 1}
+  _boundaryCenterOffset: {x: 0, y: 0.1, z: 0}
+  _boundarySize: {x: 0.3, y: 0.3, z: 0.3}
   _boundaryRestitution: 0.2
   _drawGizmos: 0
   _maxGizmoPoints: 4000
@@ -553,9 +554,23 @@ MonoBehaviour:
   _solverShader: {fileID: 7200000, guid: c2f7f6f52d0eaa64b91a18879055c41c, type: 3}
   _gridShader: {fileID: 7200000, guid: 3f61ad13ffa83e64ba1586824bff8596, type: 3}
   _scanShader: {fileID: 7200000, guid: 3490e19884e4f344997cd7beff7cc87e, type: 3}
-  _solverIterations: 4
-  _lambdaEpsilon: 10000
-  _xsphCoefficient: 0.2
+  _solverIterations: 20
+  _lambdaEpsilon: 20000
+  _xsphCoefficient: 0.5
+--- !u!114 &1083509924
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1083509918}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1d63834b23a96604ab2c91bcaa639635, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StartSolverAfterSecondds
+  startDelay: 10
+  solver: {fileID: 1083509923}
 --- !u!1001 &1232509413
 PrefabInstance:
   m_ObjectHideFlags: 0

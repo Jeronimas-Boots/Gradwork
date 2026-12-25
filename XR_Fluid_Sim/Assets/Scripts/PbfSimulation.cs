@@ -1,3 +1,4 @@
+using System.Text;
 using UnityEngine;
 
 [RequireComponent(typeof(ParticleSystemGPU))]
@@ -37,6 +38,9 @@ public sealed class PbfSimulation : SharedFluidSimulation
     private float _gridCellSize;
     private int _allocatedParticleCount;
 
+    private bool _captureLayerHistogram;
+    private bool _solverCapturedForHistogram;
+
     private void OnEnable()
     {
         if (_particles == null)
@@ -46,6 +50,17 @@ public sealed class PbfSimulation : SharedFluidSimulation
     private void OnDisable()
     {
         ReleaseResources();
+    }
+
+    [ContextMenu("Capture next PBF boundary diagnostic")]
+    private void CaptureNextBoundaryDiagnostic()
+    {
+        _captureLayerHistogram = true;
+        _solverCapturedForHistogram = false;
+
+        Debug.Log(
+            "[PBF] Will capture before and after boundary handling on the next substep.",
+            this);
     }
 
     protected override void SimulateSolverSubstep(float timestep)
@@ -61,12 +76,121 @@ public sealed class PbfSimulation : SharedFluidSimulation
         SolveDensityConstraints();
         UpdatePositionsAndVelocities(timestep);
         ApplyXsphViscosity();
+
+        if (_captureLayerHistogram)
+        {
+            LogVerticalHistogram("Before boundary");
+            _solverCapturedForHistogram = true;
+        }
     }
 
     protected override void ApplyBoundaryConstraints()
     {
         if (_particles != null)
             _particles.ApplyBoundary();
+
+        if (!_captureLayerHistogram)
+            return;
+
+        if (_solverCapturedForHistogram)
+        {
+            LogVerticalHistogram("After boundary");
+        }
+        else
+        {
+            Debug.LogWarning(
+                "[PBF] No solver capture was made for this substep.",
+                this);
+        }
+
+        _captureLayerHistogram = false;
+        _solverCapturedForHistogram = false;
+    }
+
+    private void LogVerticalHistogram(string stage)
+    {
+        if (_particles == null || _particles.Core == null)
+        {
+            Debug.LogWarning(
+                $"[PBF] {stage}: particle buffer is unavailable.",
+                this);
+            return;
+        }
+
+        float minY = _particles.ConfinementMin.y;
+        float maxY = _particles.ConfinementMax.y;
+        float binHeight = Mathf.Max(_particles.Spacing, 0.00001f);
+        float height = maxY - minY;
+
+        if (height <= 0f)
+        {
+            Debug.LogWarning(
+                $"[PBF] {stage}: invalid vertical bounds.",
+                this);
+            return;
+        }
+
+        int binCount = Mathf.Max(1, Mathf.CeilToInt(height / binHeight));
+        var data = new ParticleCore[_particles.Count];
+        _particles.Core.GetData(data);
+
+        var counts = new int[binCount];
+        var densitySums = new double[binCount];
+        var densityCounts = new int[binCount];
+        int outsideBounds = 0;
+        int invalidY = 0;
+
+        foreach (ParticleCore particle in data)
+        {
+            float y = particle.position.y;
+
+            if (float.IsNaN(y) || float.IsInfinity(y))
+            {
+                invalidY++;
+                continue;
+            }
+
+            if (y < minY || y > maxY)
+            {
+                outsideBounds++;
+                continue;
+            }
+
+            int bin = Mathf.Clamp(
+                Mathf.FloorToInt((y - minY) / binHeight),
+                0,
+                binCount - 1);
+
+            counts[bin]++;
+
+            if (!float.IsNaN(particle.density) &&
+                !float.IsInfinity(particle.density))
+            {
+                densitySums[bin] += particle.density;
+                densityCounts[bin]++;
+            }
+        }
+
+        var report = new StringBuilder();
+        report.AppendLine(
+            $"[PBF] {stage}: bin height={binHeight:F5}, " +
+            $"outside bounds={outsideBounds}, invalid Y={invalidY}");
+
+        for (int i = 0; i < binCount; i++)
+        {
+            float binMin = minY + i * binHeight;
+            float binMax = Mathf.Min(binMin + binHeight, maxY);
+
+            string averageDensity = densityCounts[i] > 0
+                ? (densitySums[i] / densityCounts[i]).ToString("F3")
+                : "n/a";
+
+            report.AppendLine(
+                $"Y [{binMin:F4}, {binMax:F4}): " +
+                $"count={counts[i]}, avg density={averageDensity}");
+        }
+
+        Debug.Log(report.ToString(), this);
     }
 
     private bool TryEnsureResources()
@@ -158,6 +282,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
         _solverShader.SetInt(
             "useWallMirrors",
             _particles.ConfineParticles ? 1 : 0);
+        _solverShader.SetFloat("boundaryRestitution", _particles.BoundaryRestitution);
     }
 
     private void CaptureOriginalPositions()

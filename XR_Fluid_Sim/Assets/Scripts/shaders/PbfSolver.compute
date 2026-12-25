@@ -20,6 +20,7 @@ float timestep;
 float3 gravity;
 float lambdaEpsilon;
 float xsphCoefficient;
+float boundaryRestitution;
 
 [numthreads(64, 1, 1)]
 void CaptureOriginalPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -40,10 +41,59 @@ void PredictPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     ParticleCore particle = particles[index];
 
-    float3 predictedVelocity = particle.velocity + timestep * GravityAcceleration(gravity);
-    float3 predictedPosition = particle.position + timestep * predictedVelocity;
+    float3 predictedVelocity =
+        particle.velocity + timestep * GravityAcceleration(gravity);
+    float3 predictedPosition =
+        particle.position + timestep * predictedVelocity;
+
+    uint impactMask = 0;
+
+    if (useWallMirrors != 0)
+    {
+        if (predictedPosition.x < wallMin.x)
+        {
+            if (predictedVelocity.x < 0.0)
+                impactMask |= 1u;
+            predictedPosition.x = wallMin.x;
+        }
+        else if (predictedPosition.x > wallMax.x)
+        {
+            if (predictedVelocity.x > 0.0)
+                impactMask |= 2u;
+            predictedPosition.x = wallMax.x;
+        }
+
+        if (predictedPosition.y < wallMin.y)
+        {
+            if (predictedVelocity.y < 0.0)
+                impactMask |= 4u;
+            predictedPosition.y = wallMin.y;
+        }
+        else if (predictedPosition.y > wallMax.y)
+        {
+            if (predictedVelocity.y > 0.0)
+                impactMask |= 8u;
+            predictedPosition.y = wallMax.y;
+        }
+
+        if (predictedPosition.z < wallMin.z)
+        {
+            if (predictedVelocity.z < 0.0)
+                impactMask |= 16u;
+            predictedPosition.z = wallMin.z;
+        }
+        else if (predictedPosition.z > wallMax.z)
+        {
+            if (predictedVelocity.z > 0.0)
+                impactMask |= 32u;
+            predictedPosition.z = wallMax.z;
+        }
+    }
 
     pbfData[index].predicted = predictedPosition;
+    pbfData[index].impactVelocity = predictedVelocity;
+    pbfData[index].impactMask = impactMask;
+
     particle.position = predictedPosition;
     particles[index] = particle;
 }
@@ -168,7 +218,7 @@ void ComputeLambdas(uint3 dispatchThreadId : SV_DispatchThreadID)
     float gradientScale = particleMass / restDensity;
     float density = particleMass * kernelSum;
     particles[index].density = density;
-    float constraint = max(density / restDensity - 1.0, 0.0);
+    float constraint = density / restDensity - 1.0;
 
     gradientI *= gradientScale;
     float denominator = dot(gradientI, gradientI)
@@ -265,14 +315,19 @@ void ApplyPositionDeltas(uint3 dispatchThreadId : SV_DispatchThreadID)
     if (index >= particleCount)
         return;
 
-    float3 correctedPosition = pbfData[index].predicted + pbfData[index].deltaP;
-    
+    float3 correctedPosition =
+        pbfData[index].predicted + pbfData[index].deltaP;
+
+    if (useWallMirrors != 0)
+        correctedPosition = clamp(correctedPosition, wallMin, wallMax);
+
     pbfData[index].predicted = correctedPosition;
 
     ParticleCore particle = particles[index];
     particle.position = correctedPosition;
     particles[index] = particle;
 }
+
 
 [numthreads(64, 1, 1)]
 void UpdatePositionsAndVelocities(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -284,16 +339,55 @@ void UpdatePositionsAndVelocities(uint3 dispatchThreadId : SV_DispatchThreadID)
     ParticleCore particle = particles[index];
     float3 correctedPosition = pbfData[index].predicted;
 
+    if (useWallMirrors != 0)
+        correctedPosition = clamp(correctedPosition, wallMin, wallMax);
+
     float3 velocity = particle.velocity;
     if (timestep > 0.0)
         velocity = (correctedPosition - originalPositions[index]) / timestep;
+
+    if (useWallMirrors != 0)
+    {
+        uint mask = pbfData[index].impactMask;
+        float3 incoming = pbfData[index].impactVelocity;
+        const float contactEpsilon = 1e-6;
+
+        if ((mask & 1u) != 0 &&
+            correctedPosition.x <= wallMin.x + contactEpsilon &&
+            incoming.x < 0.0)
+            velocity.x = max(velocity.x, -incoming.x * boundaryRestitution);
+
+        if ((mask & 2u) != 0 &&
+            correctedPosition.x >= wallMax.x - contactEpsilon &&
+            incoming.x > 0.0)
+            velocity.x = min(velocity.x, -incoming.x * boundaryRestitution);
+
+        if ((mask & 4u) != 0 &&
+            correctedPosition.y <= wallMin.y + contactEpsilon &&
+            incoming.y < 0.0)
+            velocity.y = max(velocity.y, -incoming.y * boundaryRestitution);
+
+        if ((mask & 8u) != 0 &&
+            correctedPosition.y >= wallMax.y - contactEpsilon &&
+            incoming.y > 0.0)
+            velocity.y = min(velocity.y, -incoming.y * boundaryRestitution);
+
+        if ((mask & 16u) != 0 &&
+            correctedPosition.z <= wallMin.z + contactEpsilon &&
+            incoming.z < 0.0)
+            velocity.z = max(velocity.z, -incoming.z * boundaryRestitution);
+
+        if ((mask & 32u) != 0 &&
+            correctedPosition.z >= wallMax.z - contactEpsilon &&
+            incoming.z > 0.0)
+            velocity.z = min(velocity.z, -incoming.z * boundaryRestitution);
+    }
 
     particle.position = correctedPosition;
     particle.velocity = velocity;
     particles[index] = particle;
 
-    // deltaP is no longer needed after ApplyPositionDeltas, so it holds a
-    // read-only snapshot of the raw velocity for ApplyXsphViscosity.
+    // Preserve the raw velocity for the XSPH pass.
     pbfData[index].deltaP = velocity;
 }
 
