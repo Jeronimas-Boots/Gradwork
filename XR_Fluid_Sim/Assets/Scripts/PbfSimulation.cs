@@ -16,6 +16,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
     [SerializeField, Min(0f)] private float _lambdaEpsilon = 100f;
 
     [SerializeField] private FluidBox _fluidBox;
+    [SerializeField] private SpatulaSdfBinding _spatulaSdf;
 
     private NeighbourGrid _grid;
 
@@ -344,6 +345,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
             Dispatch(_computePositionDeltasKernel);
 
             BindParticleBuffers(_applyPositionDeltasKernel);
+            _spatulaSdf.Bind(_solverShader, _applyPositionDeltasKernel);
             Dispatch(_applyPositionDeltasKernel);
         }
 
