@@ -443,10 +443,10 @@ GameObject:
   m_Component:
   - component: {fileID: 1083509919}
   - component: {fileID: 1083509920}
-  - component: {fileID: 1083509921}
-  - component: {fileID: 1083509924}
   - component: {fileID: 1083509922}
   - component: {fileID: 1083509923}
+  - component: {fileID: 1083509921}
+  - component: {fileID: 1083509924}
   m_Layer: 0
   m_Name: SpawParticles
   m_TagString: Untagged

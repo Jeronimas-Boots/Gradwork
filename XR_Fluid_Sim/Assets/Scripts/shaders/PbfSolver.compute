@@ -3,7 +3,7 @@
 #pragma kernel ComputePositionDeltas
 #pragma kernel ApplyPositionDeltas
 #pragma kernel UpdatePositionsAndVelocities
-#pragma kernel ApplyXsphViscosity
+#pragma kernel ApplyViscosity
 #pragma kernel CaptureOriginalPositions
 
 #include "FluidCommon.hlsl"
@@ -19,7 +19,7 @@ float smoothingRadius;
 float timestep;
 float3 gravity;
 float lambdaEpsilon;
-float xsphCoefficient;
+float kinematicViscosity;
 float boundaryRestitution;
 
 [numthreads(64, 1, 1)]
@@ -392,26 +392,27 @@ void UpdatePositionsAndVelocities(uint3 dispatchThreadId : SV_DispatchThreadID)
 }
 
 [numthreads(64, 1, 1)]
-void ApplyXsphViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
+void ApplyViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     uint index = dispatchThreadId.x;
     if (index >= particleCount)
         return;
 
-    // UpdatePositionsAndVelocities already wrote the raw velocity.
-    if (xsphCoefficient <= 0.0 || particleMass <= 0.0 || smoothingRadius <= 0.0 ||
+    if (kinematicViscosity <= 0.0 || timestep <= 0.0 ||
+        particleMass <= 0.0 || smoothingRadius <= 0.0 ||
         cellSize <= 0.0 || any(gridDim <= 0))
     {
         return;
     }
 
     float3 position = particles[index].position;
+
+    // UpdatePositionsAndVelocities stores the unmodified velocities here first,
+    // so every thread reads the same velocity snapshot.
     float3 velocity = pbfData[index].deltaP;
     int3 centerCell = GetParticleCell(position);
     int cellReach = (int) ceil(smoothingRadius / cellSize);
-
-    // v_i' = v_i + c * sum_j (m / rho_j) * (v_j - v_i) * W(p_i - p_j)
-    float3 smoothing = float3(0.0, 0.0, 0.0);
+    float3 acceleration = float3(0.0, 0.0, 0.0);
 
     for (int z = -cellReach; z <= cellReach; z++)
     {
@@ -430,27 +431,32 @@ void ApplyXsphViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
                 for (int entry = start; entry < end; entry++)
                 {
                     int neighborIndex = (int) sortedIndices[entry];
-                    if (neighborIndex < 0 || neighborIndex >= (int) particleCount ||
+                    if (neighborIndex < 0 ||
+                        neighborIndex >= (int) particleCount ||
                         neighborIndex == (int) index)
                     {
                         continue;
                     }
 
-                    float distance = length(position - particles[neighborIndex].position);
-                    if (distance >= smoothingRadius)
+                    float distance =
+                        length(position - particles[neighborIndex].position);
+
+                    if (distance <= 1e-6 || distance >= smoothingRadius)
                         continue;
 
-                    float neighborDensity = particles[neighborIndex].density;
-                    if (neighborDensity <= 1e-6)
-                        neighborDensity = restDensity;
+                    float neighborDensity =
+                        max(particles[neighborIndex].density, 1e-6);
+                    float laplacian =
+                        ViscosityLaplacian(distance, smoothingRadius);
 
-                    smoothing += (particleMass / neighborDensity)
+                    acceleration += kinematicViscosity
+                        * particleMass
                         * (pbfData[neighborIndex].deltaP - velocity)
-                        * Poly6Kernel(distance, smoothingRadius);
+                        * (laplacian / neighborDensity);
                 }
             }
         }
     }
 
-    particles[index].velocity = velocity + xsphCoefficient * smoothing;
+    particles[index].velocity = velocity + timestep * acceleration;
 }

@@ -14,7 +14,6 @@ public sealed class PbfSimulation : SharedFluidSimulation
 
     [SerializeField, Min(1)] private int _solverIterations = 4;
     [SerializeField, Min(0f)] private float _lambdaEpsilon = 100f;
-    [SerializeField, Range(0f, 1f)] private float _xsphCoefficient = 0.01f;
 
     private NeighbourGrid _grid;
 
@@ -30,7 +29,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
     private int _computePositionDeltasKernel = -1;
     private int _applyPositionDeltasKernel = -1;
     private int _updateVelocitiesKernel = -1;
-    private int _applyXsphViscosityKernel = -1;
+    private int _applyViscosityKernel = -1;
 
     private ComputeShader _cachedSolverShader;
     private ComputeShader _cachedGridShader;
@@ -75,7 +74,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
 
         SolveDensityConstraints();
         UpdatePositionsAndVelocities(timestep);
-        ApplyXsphViscosity();
+        ApplyViscosity();
 
         if (_captureLayerHistogram)
         {
@@ -230,8 +229,8 @@ public sealed class PbfSimulation : SharedFluidSimulation
                 _solverShader.FindKernel("ApplyPositionDeltas");
             _updateVelocitiesKernel =
                 _solverShader.FindKernel("UpdatePositionsAndVelocities");
-            _applyXsphViscosityKernel =
-                _solverShader.FindKernel("ApplyXsphViscosity");
+            _applyViscosityKernel =
+                _solverShader.FindKernel("ApplyViscosity");
         }
 
         float cellSize = Mathf.Max(Config.SmoothingRadius, 0.0001f);
@@ -276,7 +275,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
         _solverShader.SetFloat("timestep", timestep);
         _solverShader.SetVector("gravity", Config.Gravity);
         _solverShader.SetFloat("lambdaEpsilon", Mathf.Max(_lambdaEpsilon, 0.000001f));
-        _solverShader.SetFloat("xsphCoefficient", _xsphCoefficient);
+        _solverShader.SetFloat("kinematicViscosity", Config.Viscosity);
         _solverShader.SetVector("wallMin", _particles.ConfinementMin);
         _solverShader.SetVector("wallMax", _particles.ConfinementMax);
         _solverShader.SetInt(
@@ -348,10 +347,10 @@ public sealed class PbfSimulation : SharedFluidSimulation
         Dispatch(_updateVelocitiesKernel);
     }
 
-    private void ApplyXsphViscosity()
+    private void ApplyViscosity()
     {
-        BindGridAndParticleBuffers(_applyXsphViscosityKernel);
-        Dispatch(_applyXsphViscosityKernel);
+        BindGridAndParticleBuffers(_applyViscosityKernel);
+        Dispatch(_applyViscosityKernel);
     }
 
     private void BindParticleBuffers(int kernel)
