@@ -3,7 +3,7 @@
 #pragma kernel ComputePositionDeltas
 #pragma kernel ApplyPositionDeltas
 #pragma kernel UpdatePositionsAndVelocities
-#pragma kernel ApplyViscosity
+#pragma kernel ApplyXsphViscosity
 #pragma kernel CaptureOriginalPositions
 
 #include "FluidCommon.hlsl"
@@ -19,8 +19,7 @@ float smoothingRadius;
 float timestep;
 float3 gravity;
 float lambdaEpsilon;
-float kinematicViscosity;
-float boundaryRestitution;
+float xsphCoefficient;
 
 [numthreads(64, 1, 1)]
 void CaptureOriginalPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -46,68 +45,22 @@ void PredictPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 predictedPosition =
         particle.position + timestep * predictedVelocity;
 
-    uint impactMask = 0;
-
-    if (useWallMirrors != 0)
-    {
-        if (predictedPosition.x < wallMin.x)
-        {
-            if (predictedVelocity.x < 0.0)
-                impactMask |= 1u;
-            predictedPosition.x = wallMin.x;
-        }
-        else if (predictedPosition.x > wallMax.x)
-        {
-            if (predictedVelocity.x > 0.0)
-                impactMask |= 2u;
-            predictedPosition.x = wallMax.x;
-        }
-
-        if (predictedPosition.y < wallMin.y)
-        {
-            if (predictedVelocity.y < 0.0)
-                impactMask |= 4u;
-            predictedPosition.y = wallMin.y;
-        }
-        else if (predictedPosition.y > wallMax.y)
-        {
-            if (predictedVelocity.y > 0.0)
-                impactMask |= 8u;
-            predictedPosition.y = wallMax.y;
-        }
-
-        if (predictedPosition.z < wallMin.z)
-        {
-            if (predictedVelocity.z < 0.0)
-                impactMask |= 16u;
-            predictedPosition.z = wallMin.z;
-        }
-        else if (predictedPosition.z > wallMax.z)
-        {
-            if (predictedVelocity.z > 0.0)
-                impactMask |= 32u;
-            predictedPosition.z = wallMax.z;
-        }
-    }
-
     pbfData[index].predicted = predictedPosition;
-    pbfData[index].impactVelocity = predictedVelocity;
-    pbfData[index].impactMask = impactMask;
 
     particle.position = predictedPosition;
     particles[index] = particle;
 }
 
-float3 MirrorPosition(float3 p, int3 wallSides, int mask)
-{
-    if ((mask & 1) != 0)
-        p.x = wallSides.x < 0 ? 2.0 * wallMin.x - p.x : 2.0 * wallMax.x - p.x;
-    if ((mask & 2) != 0)
-        p.y = wallSides.y < 0 ? 2.0 * wallMin.y - p.y : 2.0 * wallMax.y - p.y;
-    if ((mask & 4) != 0)
-        p.z = wallSides.z < 0 ? 2.0 * wallMin.z - p.z : 2.0 * wallMax.z - p.z;
-    return p;
-}
+//float3 MirrorPosition(float3 p, int3 wallSides, int mask)
+//{
+//    if ((mask & 1) != 0)
+//        p.x = wallSides.x < 0 ? 2.0 * wallMin.x - p.x : 2.0 * wallMax.x - p.x;
+//    if ((mask & 2) != 0)
+//        p.y = wallSides.y < 0 ? 2.0 * wallMin.y - p.y : 2.0 * wallMax.y - p.y;
+//    if ((mask & 4) != 0)
+//        p.z = wallSides.z < 0 ? 2.0 * wallMin.z - p.z : 2.0 * wallMax.z - p.z;
+//    return p;
+//}
 
 // Linear part of the reflection: flips the masked axes of a vector.
 float3 ReflectVector(float3 v, int mask)
@@ -315,11 +268,9 @@ void ApplyPositionDeltas(uint3 dispatchThreadId : SV_DispatchThreadID)
     if (index >= particleCount)
         return;
 
-    float3 correctedPosition =
-        pbfData[index].predicted + pbfData[index].deltaP;
-
-    if (useWallMirrors != 0)
-        correctedPosition = clamp(correctedPosition, wallMin, wallMax);
+    float3 correctedPosition = pbfData[index].predicted + pbfData[index].deltaP;
+    float3 unusedVelocity = float3(0.0, 0.0, 0.0);
+    ConstrainFluidBox(correctedPosition, unusedVelocity);
 
     pbfData[index].predicted = correctedPosition;
 
@@ -339,80 +290,39 @@ void UpdatePositionsAndVelocities(uint3 dispatchThreadId : SV_DispatchThreadID)
     ParticleCore particle = particles[index];
     float3 correctedPosition = pbfData[index].predicted;
 
-    if (useWallMirrors != 0)
-        correctedPosition = clamp(correctedPosition, wallMin, wallMax);
-
     float3 velocity = particle.velocity;
     if (timestep > 0.0)
         velocity = (correctedPosition - originalPositions[index]) / timestep;
-
-    if (useWallMirrors != 0)
-    {
-        uint mask = pbfData[index].impactMask;
-        float3 incoming = pbfData[index].impactVelocity;
-        const float contactEpsilon = 1e-6;
-
-        if ((mask & 1u) != 0 &&
-            correctedPosition.x <= wallMin.x + contactEpsilon &&
-            incoming.x < 0.0)
-            velocity.x = max(velocity.x, -incoming.x * boundaryRestitution);
-
-        if ((mask & 2u) != 0 &&
-            correctedPosition.x >= wallMax.x - contactEpsilon &&
-            incoming.x > 0.0)
-            velocity.x = min(velocity.x, -incoming.x * boundaryRestitution);
-
-        if ((mask & 4u) != 0 &&
-            correctedPosition.y <= wallMin.y + contactEpsilon &&
-            incoming.y < 0.0)
-            velocity.y = max(velocity.y, -incoming.y * boundaryRestitution);
-
-        if ((mask & 8u) != 0 &&
-            correctedPosition.y >= wallMax.y - contactEpsilon &&
-            incoming.y > 0.0)
-            velocity.y = min(velocity.y, -incoming.y * boundaryRestitution);
-
-        if ((mask & 16u) != 0 &&
-            correctedPosition.z <= wallMin.z + contactEpsilon &&
-            incoming.z < 0.0)
-            velocity.z = max(velocity.z, -incoming.z * boundaryRestitution);
-
-        if ((mask & 32u) != 0 &&
-            correctedPosition.z >= wallMax.z - contactEpsilon &&
-            incoming.z > 0.0)
-            velocity.z = min(velocity.z, -incoming.z * boundaryRestitution);
-    }
 
     particle.position = correctedPosition;
     particle.velocity = velocity;
     particles[index] = particle;
 
-    // Preserve the raw velocity for the XSPH pass.
+    // Keep a read-only velocity snapshot for the XSPH pass.
     pbfData[index].deltaP = velocity;
 }
 
 [numthreads(64, 1, 1)]
-void ApplyViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
+void ApplyXsphViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     uint index = dispatchThreadId.x;
     if (index >= particleCount)
         return;
 
-    if (kinematicViscosity <= 0.0 || timestep <= 0.0 ||
-        particleMass <= 0.0 || smoothingRadius <= 0.0 ||
+    // UpdatePositionsAndVelocities already wrote the raw velocity.
+    if (xsphCoefficient <= 0.0 || particleMass <= 0.0 || smoothingRadius <= 0.0 ||
         cellSize <= 0.0 || any(gridDim <= 0))
     {
         return;
     }
 
     float3 position = particles[index].position;
-
-    // UpdatePositionsAndVelocities stores the unmodified velocities here first,
-    // so every thread reads the same velocity snapshot.
     float3 velocity = pbfData[index].deltaP;
     int3 centerCell = GetParticleCell(position);
     int cellReach = (int) ceil(smoothingRadius / cellSize);
-    float3 acceleration = float3(0.0, 0.0, 0.0);
+
+    // v_i' = v_i + c * sum_j (m / rho_j) * (v_j - v_i) * W(p_i - p_j)
+    float3 smoothing = float3(0.0, 0.0, 0.0);
 
     for (int z = -cellReach; z <= cellReach; z++)
     {
@@ -431,32 +341,27 @@ void ApplyViscosity(uint3 dispatchThreadId : SV_DispatchThreadID)
                 for (int entry = start; entry < end; entry++)
                 {
                     int neighborIndex = (int) sortedIndices[entry];
-                    if (neighborIndex < 0 ||
-                        neighborIndex >= (int) particleCount ||
+                    if (neighborIndex < 0 || neighborIndex >= (int) particleCount ||
                         neighborIndex == (int) index)
                     {
                         continue;
                     }
 
-                    float distance =
-                        length(position - particles[neighborIndex].position);
-
-                    if (distance <= 1e-6 || distance >= smoothingRadius)
+                    float distance = length(position - particles[neighborIndex].position);
+                    if (distance >= smoothingRadius)
                         continue;
 
-                    float neighborDensity =
-                        max(particles[neighborIndex].density, 1e-6);
-                    float laplacian =
-                        ViscosityLaplacian(distance, smoothingRadius);
+                    float neighborDensity = particles[neighborIndex].density;
+                    if (neighborDensity <= 1e-6)
+                        neighborDensity = restDensity;
 
-                    acceleration += kinematicViscosity
-                        * particleMass
+                    smoothing += (particleMass / neighborDensity)
                         * (pbfData[neighborIndex].deltaP - velocity)
-                        * (laplacian / neighborDensity);
+                        * Poly6Kernel(distance, smoothingRadius);
                 }
             }
         }
     }
 
-    particles[index].velocity = velocity + timestep * acceleration;
+    particles[index].velocity = velocity + xsphCoefficient * smoothing;
 }

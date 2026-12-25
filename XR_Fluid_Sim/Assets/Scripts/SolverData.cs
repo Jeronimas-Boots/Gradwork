@@ -11,18 +11,15 @@ public struct WcsphData
     public float Pressure;
 }
 
-// PBF only: 48 bytes per particle.
+// PBF only: 32 bytes per particle.
 [StructLayout(LayoutKind.Sequential)]
 public struct PbfData
 {
-    public const int Stride = 48;
+    public const int Stride = 32;
 
     public Vector3 predicted;
     public float lambda;
 
     public Vector3 deltaP;
     public float pad;
-
-    public Vector3 impactVelocity;
-    public uint impactMask;
 }

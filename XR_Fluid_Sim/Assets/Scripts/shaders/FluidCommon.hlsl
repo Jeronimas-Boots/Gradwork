@@ -15,6 +15,90 @@ float cellSize;
 float3 wallMin;
 float3 wallMax;
 uint useWallMirrors;
+float4x4 boxWorldToLocal;
+float4x4 boxLocalToWorld;
+float3 boxInnerSize;
+float boxParticleRadius;
+uint useFluidBox;
+
+float3 MirrorPosition(float3 position, int3 wallSides, int mask)
+{
+    if (useFluidBox != 0)
+    {
+        float3 local = mul(boxWorldToLocal, float4(position, 1.0)).xyz;
+        float3 halfSize = boxInnerSize * 0.5;
+
+        if ((mask & 1) != 0)
+            local.x = wallSides.x < 0 ? -2.0 * halfSize.x - local.x
+                                      : 2.0 * halfSize.x - local.x;
+        if ((mask & 2) != 0)
+            local.y = -2.0 * halfSize.y - local.y;
+        if ((mask & 4) != 0)
+            local.z = wallSides.z < 0 ? -2.0 * halfSize.z - local.z
+                                      : 2.0 * halfSize.z - local.z;
+
+        return mul(boxLocalToWorld, float4(local, 1.0)).xyz;
+    }
+
+    if ((mask & 1) != 0)
+        position.x = wallSides.x < 0 ? 2.0 * wallMin.x - position.x
+                                     : 2.0 * wallMax.x - position.x;
+    if ((mask & 2) != 0)
+        position.y = wallSides.y < 0 ? 2.0 * wallMin.y - position.y
+                                     : 2.0 * wallMax.y - position.y;
+    if ((mask & 4) != 0)
+        position.z = wallSides.z < 0 ? 2.0 * wallMin.z - position.z
+                                     : 2.0 * wallMax.z - position.z;
+
+    return position;
+}
+
+void ConstrainFluidBox(inout float3 worldPosition, inout float3 worldVelocity)
+{
+    if (useFluidBox == 0)
+        return;
+
+    float3 position = mul(boxWorldToLocal, float4(worldPosition, 1.0)).xyz;
+    float3 velocity = mul(boxWorldToLocal, float4(worldVelocity, 0.0)).xyz;
+    float3 halfSize = boxInnerSize * 0.5;
+    float3 limit = max(halfSize - boxParticleRadius, 0.0);
+
+    if (position.x < -limit.x)
+    {
+        position.x = -limit.x;
+        if (velocity.x < 0.0)
+            velocity.x = 0.0;
+    }
+    else if (position.x > limit.x)
+    {
+        position.x = limit.x;
+        if (velocity.x > 0.0)
+            velocity.x = 0.0;
+    }
+
+    if (position.y < -halfSize.y + boxParticleRadius)
+    {
+        position.y = -halfSize.y + boxParticleRadius;
+        if (velocity.y < 0.0)
+            velocity.y = 0.0;
+    }
+
+    if (position.z < -limit.z)
+    {
+        position.z = -limit.z;
+        if (velocity.z < 0.0)
+            velocity.z = 0.0;
+    }
+    else if (position.z > limit.z)
+    {
+        position.z = limit.z;
+        if (velocity.z > 0.0)
+            velocity.z = 0.0;
+    }
+
+    worldPosition = mul(boxLocalToWorld, float4(position, 1.0)).xyz;
+    worldVelocity = mul(boxLocalToWorld, float4(velocity, 0.0)).xyz;
+}
 
 int GetCellIndex(int3 cell)
 {
@@ -76,6 +160,30 @@ int3 GetActiveWallSides(float3 position, float supportRadius)
 {
     int3 sides = int3(0, 0, 0);
 
+    if (supportRadius <= 0.0)
+        return sides;
+
+    if (useFluidBox != 0)
+    {
+        float3 local = mul(boxWorldToLocal, float4(position, 1.0)).xyz;
+        float3 halfSize = boxInnerSize * 0.5;
+
+        if (local.x + halfSize.x <= supportRadius)
+            sides.x = -1;
+        else if (halfSize.x - local.x <= supportRadius)
+            sides.x = 1;
+
+        if (local.y + halfSize.y <= supportRadius)
+            sides.y = -1;
+
+        if (local.z + halfSize.z <= supportRadius)
+            sides.z = -1;
+        else if (halfSize.z - local.z <= supportRadius)
+            sides.z = 1;
+
+        return sides;
+    }
+
     if (useWallMirrors == 0 || supportRadius <= 0.0)
         return sides;
 
@@ -103,12 +211,7 @@ int3 GetActiveWallSides(float3 position, float supportRadius)
     return sides;
 }
 
-float ComputeMirrorDensity(
-    float3 position,
-    float3 neighborPosition,
-    int3 wallSides,
-    float particleMass,
-    float smoothingRadius)
+float ComputeMirrorDensity(float3 position, float3 neighborPosition, int3 wallSides, float particleMass, float smoothingRadius)
 {
     if (wallSides.x == 0 && wallSides.y == 0 && wallSides.z == 0)
         return 0.0;
@@ -124,23 +227,9 @@ float ComputeMirrorDensity(
         {
             continue;
         }
+        
 
-        float3 mirrorPosition = neighborPosition;
-
-        if ((mask & 1) != 0)
-            mirrorPosition.x = wallSides.x < 0
-            ? 2.0 * wallMin.x - mirrorPosition.x
-            : 2.0 * wallMax.x - mirrorPosition.x;
-
-        if ((mask & 2) != 0)
-            mirrorPosition.y = wallSides.y < 0
-            ? 2.0 * wallMin.y - mirrorPosition.y
-            : 2.0 * wallMax.y - mirrorPosition.y;
-
-        if ((mask & 4) != 0)
-            mirrorPosition.z = wallSides.z < 0
-            ? 2.0 * wallMin.z - mirrorPosition.z
-            : 2.0 * wallMax.z - mirrorPosition.z;
+        float3 mirrorPosition = MirrorPosition(neighborPosition, wallSides, mask);
 
         float distance = length(position - mirrorPosition);
         density += particleMass * Poly6Kernel(distance, smoothingRadius);

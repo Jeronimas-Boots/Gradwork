@@ -76,22 +76,7 @@ float3 ComputeMirrorPressureAcceleration(float3 particlePosition, float densityI
             continue;
         }
 
-        float3 mirrorPosition = neighbor.position;
-
-        if ((mask & 1) != 0)
-            mirrorPosition.x = wallSides.x < 0
-                ? 2.0 * wallMin.x - mirrorPosition.x
-                : 2.0 * wallMax.x - mirrorPosition.x;
-
-        if ((mask & 2) != 0)
-            mirrorPosition.y = wallSides.y < 0
-                ? 2.0 * wallMin.y - mirrorPosition.y
-                : 2.0 * wallMax.y - mirrorPosition.y;
-
-        if ((mask & 4) != 0)
-            mirrorPosition.z = wallSides.z < 0
-                ? 2.0 * wallMin.z - mirrorPosition.z
-                : 2.0 * wallMax.z - mirrorPosition.z;
+        float3 mirrorPosition = MirrorPosition(neighbor.position, wallSides, mask);
 
         float3 displacement = particlePosition - mirrorPosition;
         float distance = length(displacement);
@@ -187,16 +172,6 @@ void ComputePressureForces(uint3 dispatchThreadId : SV_DispatchThreadID)
                             neighbor,
                             pressureJ,
                             wallSides);
-
-                        // Kinematic-viscosity acceleration.
-                        if (kinematicViscosity > 0.0)
-                        {
-                            float laplacian = ViscosityLaplacian(distance, smoothingRadius);
-                            acceleration += kinematicViscosity
-                                * particleMass
-                                * (neighbor.velocity - particle.velocity)
-                                * (laplacian / densityJ);
-                        }
                     }
                 }
             }
@@ -222,5 +197,6 @@ void Integrate(uint3 dispatchThreadId : SV_DispatchThreadID)
     particle.velocity += acceleration * timestep;
     particle.position += particle.velocity * timestep;
 
+    ConstrainFluidBox(particle.position, particle.velocity);
     outputParticles[particleIndex] = particle;
 }

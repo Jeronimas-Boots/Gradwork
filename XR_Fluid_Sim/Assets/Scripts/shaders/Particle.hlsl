@@ -26,8 +26,5 @@ struct PbfData
 
     float3 deltaP;
     float pad;
-
-    float3 impactVelocity;
-    uint impactMask;
 };
 #endif

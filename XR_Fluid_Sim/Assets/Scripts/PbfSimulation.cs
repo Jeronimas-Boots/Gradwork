@@ -15,6 +15,8 @@ public sealed class PbfSimulation : SharedFluidSimulation
     [SerializeField, Min(1)] private int _solverIterations = 4;
     [SerializeField, Min(0f)] private float _lambdaEpsilon = 100f;
 
+    [SerializeField] private FluidBox _fluidBox;
+
     private NeighbourGrid _grid;
 
     // Predicted positions, lambdas, and corrections.
@@ -29,7 +31,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
     private int _computePositionDeltasKernel = -1;
     private int _applyPositionDeltasKernel = -1;
     private int _updateVelocitiesKernel = -1;
-    private int _applyViscosityKernel = -1;
+    private int _applyXsphViscosityKernel = -1;
 
     private ComputeShader _cachedSolverShader;
     private ComputeShader _cachedGridShader;
@@ -44,6 +46,9 @@ public sealed class PbfSimulation : SharedFluidSimulation
     {
         if (_particles == null)
             _particles = GetComponent<ParticleSystemGPU>();
+
+        if (_fluidBox == null)
+            _fluidBox = GetComponent<FluidBox>();
     }
 
     private void OnDisable()
@@ -74,7 +79,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
 
         SolveDensityConstraints();
         UpdatePositionsAndVelocities(timestep);
-        ApplyViscosity();
+        ApplyXsphViscosity();
 
         if (_captureLayerHistogram)
         {
@@ -85,11 +90,12 @@ public sealed class PbfSimulation : SharedFluidSimulation
 
     protected override void ApplyBoundaryConstraints()
     {
-        if (_particles != null)
+        if (_fluidBox == null && _particles != null)
             _particles.ApplyBoundary();
 
         if (!_captureLayerHistogram)
             return;
+        
 
         if (_solverCapturedForHistogram)
         {
@@ -229,8 +235,8 @@ public sealed class PbfSimulation : SharedFluidSimulation
                 _solverShader.FindKernel("ApplyPositionDeltas");
             _updateVelocitiesKernel =
                 _solverShader.FindKernel("UpdatePositionsAndVelocities");
-            _applyViscosityKernel =
-                _solverShader.FindKernel("ApplyViscosity");
+            _applyXsphViscosityKernel =
+                _solverShader.FindKernel("ApplyXsphViscosity");
         }
 
         float cellSize = Mathf.Max(Config.SmoothingRadius, 0.0001f);
@@ -243,7 +249,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
         if (gridNeedsRecreation)
         {
             _grid?.Dispose();
-            _grid = new NeighbourGrid(_particles, _gridShader, _scanShader, cellSize);
+            _grid = new NeighbourGrid(_particles, _gridShader, _scanShader, cellSize, _fluidBox);
             _cachedGridShader = _gridShader;
             _cachedScanShader = _scanShader;
             _gridCellSize = cellSize;
@@ -275,13 +281,23 @@ public sealed class PbfSimulation : SharedFluidSimulation
         _solverShader.SetFloat("timestep", timestep);
         _solverShader.SetVector("gravity", Config.Gravity);
         _solverShader.SetFloat("lambdaEpsilon", Mathf.Max(_lambdaEpsilon, 0.000001f));
-        _solverShader.SetFloat("kinematicViscosity", Config.Viscosity);
+        _solverShader.SetFloat("xsphCoefficient", Mathf.Clamp01(Config.Viscosity));
         _solverShader.SetVector("wallMin", _particles.ConfinementMin);
         _solverShader.SetVector("wallMax", _particles.ConfinementMax);
         _solverShader.SetInt(
-            "useWallMirrors",
-            _particles.ConfineParticles ? 1 : 0);
-        _solverShader.SetFloat("boundaryRestitution", _particles.BoundaryRestitution);
+                "useWallMirrors",
+                _fluidBox != null || _particles.ConfineParticles ? 1 : 0);
+
+        _solverShader.SetInt("useFluidBox", _fluidBox != null ? 1 : 0);
+
+        if (_fluidBox != null)
+        {
+            _fluidBox.Bind(_solverShader, _particles.Spacing * 0.4f);
+        }
+        else
+        {
+            _solverShader.SetFloat("boxParticleRadius", 0f);
+        }
     }
 
     private void CaptureOriginalPositions()
@@ -347,10 +363,10 @@ public sealed class PbfSimulation : SharedFluidSimulation
         Dispatch(_updateVelocitiesKernel);
     }
 
-    private void ApplyViscosity()
+    private void ApplyXsphViscosity()
     {
-        BindGridAndParticleBuffers(_applyViscosityKernel);
-        Dispatch(_applyViscosityKernel);
+        BindGridAndParticleBuffers(_applyXsphViscosityKernel);
+        Dispatch(_applyXsphViscosityKernel);
     }
 
     private void BindParticleBuffers(int kernel)

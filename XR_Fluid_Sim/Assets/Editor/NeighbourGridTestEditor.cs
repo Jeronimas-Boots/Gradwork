@@ -4,30 +4,30 @@ using UnityEngine;
 [CustomEditor(typeof(NeighbourGridTest))]
 public sealed class NeighbourGridTestEditor : Editor
 {
-    public override void OnInspectorGUI()
-    {
-        DrawDefaultInspector();
+    //public override void OnInspectorGUI()
+    //{
+    //    DrawDefaultInspector();
 
-        var test = (NeighbourGridTest)target;
+    //    var test = (NeighbourGridTest)target;
 
-        EditorGUILayout.Space();
+    //    EditorGUILayout.Space();
 
-        using (new EditorGUI.DisabledScope(!Application.isPlaying))
-        {
-            if (GUILayout.Button("Build and Validate Now"))
-                test.BuildAndValidate();
-        }
+    //    using (new EditorGUI.DisabledScope(!Application.isPlaying))
+    //    {
+    //        if (GUILayout.Button("Build and Validate Now"))
+    //            test.BuildAndValidate();
+    //    }
 
-        MessageType messageType = test.ResultState switch
-        {
-            NeighbourGridValidationState.Passed => MessageType.Info,
-            NeighbourGridValidationState.Failed => MessageType.Error,
-            NeighbourGridValidationState.Error => MessageType.Warning,
-            _ => MessageType.None
-        };
+    //    MessageType messageType = test.ResultState switch
+    //    {
+    //        NeighbourGridValidationState.Passed => MessageType.Info,
+    //        NeighbourGridValidationState.Failed => MessageType.Error,
+    //        NeighbourGridValidationState.Error => MessageType.Warning,
+    //        _ => MessageType.None
+    //    };
 
-        EditorGUILayout.HelpBox(
-            $"{test.ResultMessage}\nSelected particle: GPU {test.SelectedGpuCount}, CPU {test.SelectedCpuCount}",
-            messageType);
-    }
+    //    EditorGUILayout.HelpBox(
+    //        $"{test.ResultMessage}\nSelected particle: GPU {test.SelectedGpuCount}, CPU {test.SelectedCpuCount}",
+    //        messageType);
+    //}
 }

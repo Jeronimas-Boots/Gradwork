@@ -359,21 +359,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a98f2dec32b95574dbccd551d794b134, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NeighbourGridTest
-  _particles: {fileID: 1083509920}
-  _gridShader: {fileID: 7200000, guid: 3f61ad13ffa83e64ba1586824bff8596, type: 3}
-  _scanShader: {fileID: 7200000, guid: 3490e19884e4f344997cd7beff7cc87e, type: 3}
-  _queryTestShader: {fileID: 7200000, guid: 9426899819b5a0347aaa8a12d343def0, type: 3}
-  _cellSize: 0.02
-  _testRadius: 0.02
-  _queriesToCheck: 128
-  _selectedParticleIndex: 0
-  _autoRefresh: 1
-  _refreshDelay: 0.25
-  _drawGridSlices: 1
-  _drawParticleSample: 1
-  _maxGizmoPoints: 500
-  _resultState: 0
-  _resultMessage: Not run.
 --- !u!4 &964279851
 Transform:
   m_ObjectHideFlags: 0
@@ -486,9 +471,9 @@ MonoBehaviour:
   _particleSpacing: 0.01
   _footprintWidth: 0
   _boundaryShader: {fileID: 7200000, guid: b6f22d4745a2a504ba66c42870cdb752, type: 3}
-  _confineParticles: 1
+  _confineParticles: 0
   _boundaryCenterOffset: {x: 0, y: 0.1, z: 0}
-  _boundarySize: {x: 0.3, y: 0.3, z: 0.3}
+  _boundarySize: {x: 1, y: 1, z: 1}
   _boundaryRestitution: 0.2
   _drawGizmos: 0
   _maxGizmoPoints: 4000
@@ -530,6 +515,7 @@ MonoBehaviour:
   _soundSpeed: 10
   _taitExponent: 7
   _cflSafety: 0.25
+  _fluidBox: {fileID: 1489680966}
   _warnOnHighDensity: 1
   _highDensityRatio: 1.5
   _densityWarningInterval: 1
@@ -554,9 +540,9 @@ MonoBehaviour:
   _solverShader: {fileID: 7200000, guid: c2f7f6f52d0eaa64b91a18879055c41c, type: 3}
   _gridShader: {fileID: 7200000, guid: 3f61ad13ffa83e64ba1586824bff8596, type: 3}
   _scanShader: {fileID: 7200000, guid: 3490e19884e4f344997cd7beff7cc87e, type: 3}
-  _solverIterations: 20
+  _solverIterations: 4
   _lambdaEpsilon: 20000
-  _xsphCoefficient: 0.5
+  _fluidBox: {fileID: 1489680966}
 --- !u!114 &1083509924
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -886,6 +872,51 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1766633522}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1489680964
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1489680965}
+  - component: {fileID: 1489680966}
+  m_Layer: 0
+  m_Name: Bucket
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1489680965
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1489680964}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0.432, z: 1.038}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1489680966
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1489680964}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af6d3506d0eca52479ddda6c8f6a20cf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FluidBox
+  _innerSize: {x: 0.3, y: 0.3, z: 0.3}
 --- !u!1 &1674047718
 GameObject:
   m_ObjectHideFlags: 0
@@ -3589,3 +3620,4 @@ SceneRoots:
   - {fileID: 1083509919}
   - {fileID: 964279851}
   - {fileID: 1674047720}
+  - {fileID: 1489680965}

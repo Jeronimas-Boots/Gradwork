@@ -13,6 +13,7 @@ public sealed class NeighbourGrid : IDisposable
     private readonly int _scatterKernel;
     private readonly float _cellSize;
     private readonly GpuPrefixSum _prefixSum;
+    private readonly FluidBox _fluidBox;
 
     private ComputeBuffer _cellCounts;
     private ComputeBuffer _cellStart;
@@ -30,11 +31,12 @@ public sealed class NeighbourGrid : IDisposable
     public ComputeBuffer SortedIndices => _sortedIndices;
 
 
-    public NeighbourGrid(ParticleSystemGPU particles, ComputeShader gridShader, ComputeShader scanShader, float cellSize)
+    public NeighbourGrid(ParticleSystemGPU particles, ComputeShader gridShader, ComputeShader scanShader, float cellSize, FluidBox fluidBox)
     {
         _particles = particles;
         _gridShader = gridShader;
         _cellSize = Mathf.Max(cellSize, 0.0001f);
+        _fluidBox = fluidBox;
 
         _clearKernel = _gridShader.FindKernel("ClearCells");
         _countKernel = _gridShader.FindKernel("CountParticles");
@@ -47,8 +49,17 @@ public sealed class NeighbourGrid : IDisposable
         if (_particles.Core == null || _particles.Count <= 0)
             throw new InvalidOperationException("The particle buffer must be initialized before building the grid.");
 
-        _gridOrigin = _particles.BoundaryMin;
-        Vector3 size = _particles.BoundarySize;
+        Vector3 min = _particles.BoundaryMin;
+        Vector3 max = min + _particles.BoundarySize;
+
+        if (_fluidBox != null)
+        {
+            min = Vector3.Min(min, _fluidBox.WorldBoundsMin);
+            max = Vector3.Max(max, _fluidBox.WorldBoundsMax);
+        }
+
+        _gridOrigin = min;
+        Vector3 size = max - min;
 
         _gridDim = new Vector3Int(
             Mathf.Max(1, Mathf.CeilToInt(size.x / _cellSize)),

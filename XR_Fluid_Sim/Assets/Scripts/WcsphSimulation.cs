@@ -14,6 +14,8 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     [SerializeField, Min(1.01f)] private float _taitExponent = 7f;
     [SerializeField, Range(0.01f, 0.5f)] private float _cflSafety = 0.25f;
 
+    [SerializeField] private FluidBox _fluidBox;
+
     [Header("Solver Diagnostics")]
     [SerializeField] private bool _warnOnHighDensity = true;
     [SerializeField, Min(1f)] private float _highDensityRatio = 1.1f;
@@ -52,6 +54,9 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     {
         if (_particles == null)
             _particles = GetComponent<ParticleSystemGPU>();
+
+        if (_fluidBox == null)
+            _fluidBox = GetComponent<FluidBox>();
 
         _diagnosticElapsed = 0f;
         _hasLoggedDensityPressure = false;
@@ -435,7 +440,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
 
     protected override void ApplyBoundaryConstraints()
     {
-        if (_particles != null)
+        if (_fluidBox == null && _particles != null)
             _particles.ApplyBoundary();
     }
 
@@ -477,7 +482,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
                 _particles,
                 _gridShader,
                 _scanShader,
-                Config.SmoothingRadius);
+                Config.SmoothingRadius, _fluidBox);
         }
 
         if (_allocatedParticleCount != _particles.Count ||
@@ -512,8 +517,19 @@ public sealed class WcsphSimulation : SharedFluidSimulation
         _solverShader.SetVector("wallMin", _particles.ConfinementMin);
         _solverShader.SetVector("wallMax", _particles.ConfinementMax);
         _solverShader.SetInt(
-            "useWallMirrors",
-            _particles.ConfineParticles ? 1 : 0);
+                "useWallMirrors",
+                _fluidBox != null || _particles.ConfineParticles ? 1 : 0);
+
+        _solverShader.SetInt("useFluidBox", _fluidBox != null ? 1 : 0);
+
+        if (_fluidBox != null)
+        {
+            _fluidBox.Bind(_solverShader, _particles.Spacing * 0.4f);
+        }
+        else
+        {
+            _solverShader.SetFloat("boxParticleRadius", 0f);
+        }
     }
 
     private float GetStableTimestep()
