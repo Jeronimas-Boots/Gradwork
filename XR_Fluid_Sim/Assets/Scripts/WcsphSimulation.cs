@@ -15,6 +15,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     [SerializeField, Range(0.01f, 0.5f)] private float _cflSafety = 0.25f;
 
     [SerializeField] private FluidBox _fluidBox;
+    [SerializeField] private SpatulaSdfBinding _spatulaSdf;
 
     [Header("Solver Diagnostics")]
     [SerializeField] private bool _warnOnHighDensity = true;
@@ -134,6 +135,8 @@ public sealed class WcsphSimulation : SharedFluidSimulation
 
         if (runSolverDiagnostics)
             CheckSolverDiagnostics();
+
+        _spatulaSdf?.Bind(_solverShader, _integrateKernel);
 
         _solverShader.SetBuffer(_integrateKernel, "particles", _workingParticles);
         _solverShader.SetBuffer(_integrateKernel, "wcsphData", _wcsphData);

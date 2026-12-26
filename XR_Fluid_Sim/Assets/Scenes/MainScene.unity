@@ -516,6 +516,7 @@ MonoBehaviour:
   _taitExponent: 7
   _cflSafety: 0.25
   _fluidBox: {fileID: 1489680966}
+  _spatulaSdf: {fileID: 0}
   _warnOnHighDensity: 1
   _highDensityRatio: 1.5
   _densityWarningInterval: 1
@@ -543,7 +544,7 @@ MonoBehaviour:
   _solverIterations: 4
   _lambdaEpsilon: 20000
   _fluidBox: {fileID: 1489680966}
-  _spatulaSdf: {fileID: 2060648127}
+  _spatulaSdf: {fileID: 1458052692}
 --- !u!114 &1083509924
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -873,6 +874,17 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1766633522}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1458052692 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 5700016100762779160, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
+  m_PrefabInstance: {fileID: 5973508242248293359}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4d7a028be665fa43b9fcf2ad9f5aa1b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpatulaSdfBinding
 --- !u!1 &1489680964
 GameObject:
   m_ObjectHideFlags: 0
@@ -917,7 +929,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: af6d3506d0eca52479ddda6c8f6a20cf, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FluidBox
-  _innerSize: {x: 0.3, y: 0.3, z: 0.3}
+  _innerSize: {x: 0.7, y: 0.5, z: 0.7}
 --- !u!1 &1674047718
 GameObject:
   m_ObjectHideFlags: 0
@@ -1045,17 +1057,6 @@ MonoBehaviour:
   installationRoutineCheckpoint:
     _installationRoutineId: 
     _installationVariants: []
---- !u!114 &2060648127 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8996946745078883823, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
-  m_PrefabInstance: {fileID: 5973508242248293359}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f4d7a028be665fa43b9fcf2ad9f5aa1b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SpatulaSdfBinding
 --- !u!1001 &515312201803413205
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2461,6 +2462,18 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 4096965921856646005, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: 4096965921856646005, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0.7071068
+      objectReference: {fileID: 0}
+    - target: {fileID: 4096965921856646005, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 90
+      objectReference: {fileID: 0}
     - target: {fileID: 5007618267888178412, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
       propertyPath: m_Name
       value: Spatula
@@ -2471,7 +2484,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5635536836170026582, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.432
+      value: 0.699
       objectReference: {fileID: 0}
     - target: {fileID: 5635536836170026582, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
       propertyPath: m_LocalPosition.z
@@ -2504,6 +2517,10 @@ PrefabInstance:
     - target: {fileID: 5635536836170026582, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8894715954567923837, guid: 57e2d7005afde7247ba171046d1207ee, type: 3}
+      propertyPath: m_Enabled
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

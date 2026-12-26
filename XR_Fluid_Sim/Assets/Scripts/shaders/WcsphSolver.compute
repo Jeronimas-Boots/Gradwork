@@ -196,6 +196,13 @@ void Integrate(uint3 dispatchThreadId : SV_DispatchThreadID)
     // Semi-implicit Euler integration.
     particle.velocity += acceleration * timestep;
     particle.position += particle.velocity * timestep;
+    
+    float3 positionBeforeCollision = particle.position;
+    if (ResolveSpatulaCollision(particle.position))
+    {
+        particle.velocity +=
+            (particle.position - positionBeforeCollision) / timestep;
+    }
 
     ConstrainFluidBox(particle.position, particle.velocity);
     outputParticles[particleIndex] = particle;

@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 4096965921856646005}
   - component: {fileID: 6472443954893271718}
   - component: {fileID: 909434853165472316}
+  - component: {fileID: 5700016100762779160}
   m_Layer: 0
   m_Name: Mesh
   m_TagString: Untagged
@@ -26,13 +27,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5566781585442340462}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.7071068, y: 0, z: 0, w: 0.7071068}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 5635536836170026582}
-  m_LocalEulerAnglesHint: {x: 90, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!33 &6472443954893271718
 MeshFilter:
   m_ObjectHideFlags: 0
@@ -90,6 +91,22 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!114 &5700016100762779160
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5566781585442340462}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4d7a028be665fa43b9fcf2ad9f5aa1b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpatulaSdfBinding
+  sdfTexture: {fileID: 11700000, guid: 63dba85d0c9e14d4eb810f8dcc538973, type: 2}
+  sdfCenterLocal: {x: -0.0002188906, y: 0.02463339, z: 0.09163764}
+  sdfSizeLocal: {x: 0.2230885, y: 0.1434141, z: 1.019833}
+  particleRadius: 0.01
 --- !u!1001 &5314189945864612285
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -154,9 +171,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 1ee8cedf1fd98ab4b86c21d7833a0b87, type: 3}
       insertIndex: -1
       addedObject: {fileID: 8894715954567923837}
-    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 1ee8cedf1fd98ab4b86c21d7833a0b87, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 8996946745078883823}
   m_SourcePrefab: {fileID: 100100000, guid: 1ee8cedf1fd98ab4b86c21d7833a0b87, type: 3}
 --- !u!1 &5007618267888178412 stripped
 GameObject:
@@ -181,22 +195,6 @@ MonoBehaviour:
   verticalBob: 0.02
   tiltDegrees: 8
   tiltWobble: 5
---- !u!114 &8996946745078883823
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5007618267888178412}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f4d7a028be665fa43b9fcf2ad9f5aa1b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SpatulaSdfBinding
-  sdfTexture: {fileID: 11700000, guid: 63dba85d0c9e14d4eb810f8dcc538973, type: 2}
-  sdfCenterLocal: {x: 0, y: 0, z: 0}
-  sdfSizeLocal: {x: 1, y: 1, z: 1}
-  particleRadius: 0.01
 --- !u!4 &5635536836170026582 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 1ee8cedf1fd98ab4b86c21d7833a0b87, type: 3}

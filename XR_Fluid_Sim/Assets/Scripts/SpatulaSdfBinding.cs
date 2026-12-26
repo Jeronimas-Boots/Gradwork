@@ -9,8 +9,14 @@ public sealed class SpatulaSdfBinding : MonoBehaviour
 
     public void Bind(ComputeShader solver, int applyPositionDeltasKernel)
     {
-        if (solver == null || sdfTexture == null)
+        if (solver == null)
             return;
+
+        if (sdfTexture == null)
+        {
+            solver.SetInt("useSpatulaSdf", 0);
+            return;
+        }
 
         solver.SetTexture(applyPositionDeltasKernel, "spatulaSdf", sdfTexture);
         solver.SetMatrix("spatulaWorldToLocal", transform.worldToLocalMatrix);

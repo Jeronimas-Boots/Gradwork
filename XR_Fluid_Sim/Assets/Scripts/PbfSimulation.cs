@@ -345,7 +345,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
             Dispatch(_computePositionDeltasKernel);
 
             BindParticleBuffers(_applyPositionDeltasKernel);
-            _spatulaSdf.Bind(_solverShader, _applyPositionDeltasKernel);
+            _spatulaSdf?.Bind(_solverShader, _applyPositionDeltasKernel);
             Dispatch(_applyPositionDeltasKernel);
         }
 

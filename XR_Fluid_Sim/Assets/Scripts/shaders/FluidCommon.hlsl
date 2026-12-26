@@ -21,6 +21,61 @@ float3 boxInnerSize;
 float boxParticleRadius;
 uint useFluidBox;
 
+Texture3D<float> spatulaSdf;
+SamplerState sampler_linear_clamp;
+
+float4x4 spatulaWorldToLocal;
+float3 spatulaSdfCenter;
+float3 spatulaSdfSize;
+float spatulaParticleRadius;
+uint useSpatulaSdf;
+
+bool ResolveSpatulaCollision(inout float3 worldPosition)
+{
+    if (useSpatulaSdf == 0 || any(spatulaSdfSize <= 0.0))
+        return false;
+
+    float3 localPosition =
+        mul(spatulaWorldToLocal, float4(worldPosition, 1.0)).xyz;
+    float3 uv = (localPosition - spatulaSdfCenter) / spatulaSdfSize + 0.5;
+
+    if (any(uv < 0.0) || any(uv > 1.0))
+        return false;
+
+    uint width, height, depth;
+    spatulaSdf.GetDimensions(width, height, depth);
+    float3 texel = 1.0 / float3(width, height, depth);
+
+    float distanceLocal = spatulaSdf.SampleLevel(sampler_linear_clamp, uv, 0);
+    float3 gradientLocal;
+    gradientLocal.x =
+        (spatulaSdf.SampleLevel(sampler_linear_clamp, uv + float3(texel.x, 0, 0), 0)
+       - spatulaSdf.SampleLevel(sampler_linear_clamp, uv - float3(texel.x, 0, 0), 0))
+        / (2.0 * spatulaSdfSize.x / width);
+    gradientLocal.y =
+        (spatulaSdf.SampleLevel(sampler_linear_clamp, uv + float3(0, texel.y, 0), 0)
+       - spatulaSdf.SampleLevel(sampler_linear_clamp, uv - float3(0, texel.y, 0), 0))
+        / (2.0 * spatulaSdfSize.y / height);
+    gradientLocal.z =
+        (spatulaSdf.SampleLevel(sampler_linear_clamp, uv + float3(0, 0, texel.z), 0)
+       - spatulaSdf.SampleLevel(sampler_linear_clamp, uv - float3(0, 0, texel.z), 0))
+        / (2.0 * spatulaSdfSize.z / depth);
+
+    float3 gradientWorld =
+        mul(transpose((float3x3) spatulaWorldToLocal), gradientLocal);
+    float gradientLength = length(gradientWorld);
+    if (gradientLength <= 1e-6)
+        return false;
+
+    float signedDistanceWorld = distanceLocal / gradientLength;
+    if (signedDistanceWorld >= spatulaParticleRadius)
+        return false;
+
+    worldPosition += (gradientWorld / gradientLength)
+        * (spatulaParticleRadius - signedDistanceWorld);
+    return true;
+}
+
 float3 MirrorPosition(float3 position, int3 wallSides, int mask)
 {
     if (useFluidBox != 0)
