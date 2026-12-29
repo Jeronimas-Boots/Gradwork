@@ -15,7 +15,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     [SerializeField, Range(0.01f, 0.5f)] private float _cflSafety = 0.25f;
 
     [SerializeField] private FluidBox _fluidBox;
-    [SerializeField] private SpatulaSdfBinding _spatulaSdf;
+    [SerializeField] private SpatulaSdfBinding[] _collisonSdf;
 
     [Header("Solver Diagnostics")]
     [SerializeField] private bool _warnOnHighDensity = true;
@@ -49,6 +49,8 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     private int _densityKernel = -1;
     private int _pressureKernel = -1;
     private int _integrateKernel = -1;
+
+    private int _resolveSdfCollisionKernel = -1;
     private ComputeShader _cachedSolverShader;
 
     private void OnEnable()
@@ -136,8 +138,6 @@ public sealed class WcsphSimulation : SharedFluidSimulation
         if (runSolverDiagnostics)
             CheckSolverDiagnostics();
 
-        _spatulaSdf?.Bind(_solverShader, _integrateKernel);
-
         _solverShader.SetBuffer(_integrateKernel, "particles", _workingParticles);
         _solverShader.SetBuffer(_integrateKernel, "wcsphData", _wcsphData);
         _solverShader.SetBuffer(_integrateKernel, "outputParticles", _particles.Core);
@@ -146,6 +146,8 @@ public sealed class WcsphSimulation : SharedFluidSimulation
             Mathf.CeilToInt(_particles.Count / (float)_groupSize),
             1,
             1);
+
+        ResolveCollisionSdfs(timestep);
     }
 
     private void CheckSolverDiagnostics()
@@ -477,6 +479,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
             _densityKernel = _solverShader.FindKernel("ComputeDensityPressure");
             _pressureKernel = _solverShader.FindKernel("ComputePressureForces");
             _integrateKernel = _solverShader.FindKernel("Integrate");
+            _resolveSdfCollisionKernel = _solverShader.FindKernel("ResolveSdfCollision");
         }
 
         if (_grid == null)
@@ -571,4 +574,32 @@ public sealed class WcsphSimulation : SharedFluidSimulation
         _grid?.Dispose();
         _grid = null;
     }
+
+    private void ResolveCollisionSdfs(float substepTimestep)
+{
+    if (_collisonSdf == null)
+        return;
+
+    foreach (SpatulaSdfBinding binding in _collisonSdf)
+    {
+        if (binding == null ||
+            !binding.Bind(_solverShader, _resolveSdfCollisionKernel))
+        {
+            continue;
+        }
+
+        _solverShader.SetInt("particleCount", _particles.Count);
+        _solverShader.SetFloat("timestep", substepTimestep);
+        _solverShader.SetBuffer(
+            _resolveSdfCollisionKernel,
+            "outputParticles",
+            _particles.Core);
+
+        _solverShader.Dispatch(
+            _resolveSdfCollisionKernel,
+            Mathf.CeilToInt(_particles.Count / (float)_groupSize),
+            1,
+            1);
+    }
+}
 }

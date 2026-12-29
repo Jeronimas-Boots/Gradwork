@@ -5,6 +5,7 @@
 #pragma kernel UpdatePositionsAndVelocities
 #pragma kernel ApplyXsphViscosity
 #pragma kernel CaptureOriginalPositions
+#pragma kernel ResolveSdfCollision
 
 #include "FluidCommon.hlsl"
 
@@ -52,16 +53,25 @@ void PredictPositions(uint3 dispatchThreadId : SV_DispatchThreadID)
     particles[index] = particle;
 }
 
-//float3 MirrorPosition(float3 p, int3 wallSides, int mask)
-//{
-//    if ((mask & 1) != 0)
-//        p.x = wallSides.x < 0 ? 2.0 * wallMin.x - p.x : 2.0 * wallMax.x - p.x;
-//    if ((mask & 2) != 0)
-//        p.y = wallSides.y < 0 ? 2.0 * wallMin.y - p.y : 2.0 * wallMax.y - p.y;
-//    if ((mask & 4) != 0)
-//        p.z = wallSides.z < 0 ? 2.0 * wallMin.z - p.z : 2.0 * wallMax.z - p.z;
-//    return p;
-//}
+[numthreads(64, 1, 1)]
+void ResolveSdfCollision(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint index = dispatchThreadId.x;
+    if (index >= particleCount)
+        return;
+
+    float3 correctedPosition = pbfData[index].predicted;
+    ResolveSpatulaCollision(correctedPosition);
+
+    float3 unusedVelocity = float3(0.0, 0.0, 0.0);
+    ConstrainFluidBox(correctedPosition, unusedVelocity);
+
+    pbfData[index].predicted = correctedPosition;
+
+    ParticleCore particle = particles[index];
+    particle.position = correctedPosition;
+    particles[index] = particle;
+}
 
 // Linear part of the reflection: flips the masked axes of a vector.
 float3 ReflectVector(float3 v, int mask)
@@ -270,7 +280,6 @@ void ApplyPositionDeltas(uint3 dispatchThreadId : SV_DispatchThreadID)
         return;
 
     float3 correctedPosition = pbfData[index].predicted + pbfData[index].deltaP;
-    ResolveSpatulaCollision(correctedPosition);
     
     float3 unusedVelocity = float3(0.0, 0.0, 0.0);
     ConstrainFluidBox(correctedPosition, unusedVelocity);

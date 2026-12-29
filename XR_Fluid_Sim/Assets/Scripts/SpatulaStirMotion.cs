@@ -43,4 +43,9 @@ public sealed class SpatulaStirMotion : MonoBehaviour
             0f,
             Mathf.Sin(phase) * radius);
     }
+
+    public void SetTurnsPerSecond(float speed)
+    {
+        turnsPerSecond = Mathf.Max(0f, speed);
+    }
 }

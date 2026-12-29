@@ -7,22 +7,18 @@ public sealed class SpatulaSdfBinding : MonoBehaviour
     [SerializeField] private Vector3 sdfSizeLocal = Vector3.one;
     [SerializeField, Min(0f)] private float particleRadius = 0.01f;
 
-    public void Bind(ComputeShader solver, int applyPositionDeltasKernel)
+    public bool Bind(ComputeShader solver, int kernel)
     {
-        if (solver == null)
-            return;
+        if (solver == null || sdfTexture == null)
+            return false;
 
-        if (sdfTexture == null)
-        {
-            solver.SetInt("useSpatulaSdf", 0);
-            return;
-        }
-
-        solver.SetTexture(applyPositionDeltasKernel, "spatulaSdf", sdfTexture);
+        solver.SetTexture(kernel, "spatulaSdf", sdfTexture);
         solver.SetMatrix("spatulaWorldToLocal", transform.worldToLocalMatrix);
         solver.SetVector("spatulaSdfCenter", sdfCenterLocal);
         solver.SetVector("spatulaSdfSize", sdfSizeLocal);
         solver.SetFloat("spatulaParticleRadius", particleRadius);
         solver.SetInt("useSpatulaSdf", 1);
+
+        return true;
     }
 }

@@ -1,6 +1,7 @@
 #pragma kernel ComputeDensityPressure
 #pragma kernel ComputePressureForces
 #pragma kernel Integrate
+#pragma kernel ResolveSdfCollision
 
 #include "FluidCommon.hlsl"
 
@@ -196,8 +197,21 @@ void Integrate(uint3 dispatchThreadId : SV_DispatchThreadID)
     // Semi-implicit Euler integration.
     particle.velocity += acceleration * timestep;
     particle.position += particle.velocity * timestep;
-    
+
+    ConstrainFluidBox(particle.position, particle.velocity);
+    outputParticles[particleIndex] = particle;
+}
+
+[numthreads(64, 1, 1)]
+void ResolveSdfCollision(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+    uint particleIndex = dispatchThreadId.x;
+    if (particleIndex >= particleCount || timestep <= 0.0)
+        return;
+
+    ParticleCore particle = outputParticles[particleIndex];
     float3 positionBeforeCollision = particle.position;
+
     if (ResolveSpatulaCollision(particle.position))
     {
         particle.velocity +=

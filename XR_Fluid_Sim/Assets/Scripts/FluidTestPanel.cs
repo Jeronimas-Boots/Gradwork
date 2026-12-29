@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,7 +10,9 @@ public sealed class FluidTestPanel : MonoBehaviour
     [SerializeField, Min(1)] private int _particleStep = 100;
     [SerializeField, Min(1)] private int _maximumParticleCount = 100000;
 
+    [Header("Tests")]
     [SerializeField] private TestA _testA;
+    [SerializeField] private TestB _testB;
 
     [Header("Panel controls")]
     [SerializeField] private Toggle _solverToggle;
@@ -24,11 +23,7 @@ public sealed class FluidTestPanel : MonoBehaviour
     [SerializeField] private Button _startStopButton;
 
     private Text _startStopLabel;
-    private readonly List<float> _frameTimesMs = new List<float>();
-
     private string _testName = "ParticleLimit";
-    private bool _isRecording;
-    private double _recordingStartedAt;
 
     private void Start()
     {
@@ -37,20 +32,18 @@ public sealed class FluidTestPanel : MonoBehaviour
         _interactionButton.onClick.AddListener(SelectInteractionTest);
         _removeParticlesButton.onClick.AddListener(RemoveParticles);
         _addParticlesButton.onClick.AddListener(AddParticles);
-        _startStopButton.onClick.AddListener(ToggleRecording);
+        _startStopButton.onClick.AddListener(ToggleTest);
 
         _startStopLabel = _startStopButton.GetComponentInChildren<Text>(true);
-        _testA.RunningChanged += OnTestARunningChanged;
 
-        // Apply the Inspector's initial toggle state and start with a fresh simulation.
+        if (_testA != null)
+            _testA.RunningChanged += OnTestRunningChanged;
+
+        if (_testB != null)
+            _testB.RunningChanged += OnTestRunningChanged;
+
         ResetSimulation(_solverToggle.isOn);
         UpdateStartStopLabel();
-    }
-
-    private void Update()
-    {
-        if (_isRecording)
-            _frameTimesMs.Add(Time.unscaledDeltaTime * 1000f);
     }
 
     private void OnDestroy()
@@ -60,26 +53,35 @@ public sealed class FluidTestPanel : MonoBehaviour
         _interactionButton.onClick.RemoveListener(SelectInteractionTest);
         _removeParticlesButton.onClick.RemoveListener(RemoveParticles);
         _addParticlesButton.onClick.RemoveListener(AddParticles);
-        _startStopButton.onClick.RemoveListener(ToggleRecording);
-        _testA.RunningChanged -= OnTestARunningChanged;
+        _startStopButton.onClick.RemoveListener(ToggleTest);
+
+        if (_testA != null)
+            _testA.RunningChanged -= OnTestRunningChanged;
+
+        if (_testB != null)
+            _testB.RunningChanged -= OnTestRunningChanged;
     }
 
     private void OnSolverChanged(bool usePbf)
     {
-        StopRecording();
+        CancelTests();
         ResetSimulation(usePbf);
     }
 
     private void SelectParticleLimitTest()
     {
+        CancelTests();
         _testName = "ParticleLimit";
+        UpdateStartStopLabel();
         Debug.Log("Selected Test A: Particle limit.");
     }
 
     private void SelectInteractionTest()
     {
+        CancelTests();
         _testName = "Interaction";
-        Debug.Log("Selected Test B: Interaction.");
+        UpdateStartStopLabel();
+        Debug.Log("Selected Test B: Stir, slap, and smash.");
     }
 
     private void AddParticles()
@@ -94,7 +96,7 @@ public sealed class FluidTestPanel : MonoBehaviour
 
     private void ChangeParticleCount(int change)
     {
-        StopRecording();
+        CancelTests();
 
         int newCount = Mathf.Clamp(
             _particles.Count + change,
@@ -110,7 +112,6 @@ public sealed class FluidTestPanel : MonoBehaviour
 
     private void ResetSimulation(bool usePbf)
     {
-        // Release solver-owned buffers before recreating the shared particle buffer.
         _pbf.enabled = false;
         _wcsph.enabled = false;
 
@@ -120,7 +121,7 @@ public sealed class FluidTestPanel : MonoBehaviour
         _wcsph.enabled = !usePbf;
     }
 
-    private void ToggleRecording()
+    private void ToggleTest()
     {
         if (_testName == "ParticleLimit")
         {
@@ -134,108 +135,34 @@ public sealed class FluidTestPanel : MonoBehaviour
                 _testA.Cancel();
             else
                 _testA.Begin(_solverToggle.isOn);
-
-            UpdateStartStopLabel();
-            return;
         }
-
-        if (_isRecording)
-            StopRecording();
         else
-            StartRecording();
-    }
-
-    private void StartRecording()
-    {
-        if (_particles == null || _particles.Core == null)
         {
-            Debug.LogWarning("Cannot start: the particle buffer is unavailable.");
-            return;
-        }
-
-        _frameTimesMs.Clear();
-        _recordingStartedAt = Time.realtimeSinceStartupAsDouble;
-        _isRecording = true;
-        UpdateStartStopLabel();
-
-        Debug.Log($"Recording {_testName}: {_particles.Count} particles.");
-    }
-
-    private void StopRecording()
-    {
-        if (!_isRecording)
-            return;
-
-        _isRecording = false;
-        UpdateStartStopLabel();
-
-        if (_frameTimesMs.Count == 0)
-        {
-            Debug.LogWarning("No frame samples were recorded.");
-            return;
-        }
-
-        SaveSummary();
-    }
-
-    private void SaveSummary()
-    {
-        float sum = 0f;
-        float maximum = 0f;
-
-        foreach (float frameTime in _frameTimesMs)
-        {
-            sum += frameTime;
-            maximum = Mathf.Max(maximum, frameTime);
-        }
-
-        float mean = sum / _frameTimesMs.Count;
-
-        var sortedTimes = new List<float>(_frameTimesMs);
-        sortedTimes.Sort();
-
-        int p95Index = Mathf.Clamp(
-            Mathf.CeilToInt(sortedTimes.Count * 0.95f) - 1,
-            0,
-            sortedTimes.Count - 1);
-
-        float p95 = sortedTimes[p95Index];
-        double durationSeconds =
-            Time.realtimeSinceStartupAsDouble - _recordingStartedAt;
-
-        string path = Path.Combine(
-            Application.persistentDataPath,
-            "fluid-test-runs.csv");
-
-        bool writeHeader = !File.Exists(path);
-        string solver = _solverToggle.isOn ? "PBF" : "WCSPH";
-
-        try
-        {
-            using (var writer = new StreamWriter(path, true))
+            if (_testB == null)
             {
-                if (writeHeader)
-                {
-                    writer.WriteLine(
-                        "utcTime,test,solver,particles,durationSeconds," +
-                        "frameSamples,meanFrameMs,p95FrameMs,maxFrameMs");
-                }
-
-                writer.WriteLine(
-                    $"{DateTime.UtcNow:O},{_testName},{solver},{_particles.Count}," +
-                    $"{durationSeconds:F2},{_frameTimesMs.Count}," +
-                    $"{mean:F3},{p95:F3},{maximum:F3}");
+                Debug.LogError("Assign TestB in the Inspector.");
+                return;
             }
 
-            Debug.Log($"Test summary saved to: {path}");
+            if (_testB.IsRunning)
+                _testB.Cancel();
+            else
+                _testB.Begin(_solverToggle.isOn);
         }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception);
-        }
+
+        UpdateStartStopLabel();
     }
 
-    private void OnTestARunningChanged(bool isRunning)
+    private void CancelTests()
+    {
+        if (_testA != null && _testA.IsRunning)
+            _testA.Cancel();
+
+        if (_testB != null && _testB.IsRunning)
+            _testB.Cancel();
+    }
+
+    private void OnTestRunningChanged(bool isRunning)
     {
         UpdateStartStopLabel();
     }
@@ -245,10 +172,24 @@ public sealed class FluidTestPanel : MonoBehaviour
         if (_startStopLabel == null)
             return;
 
-        bool running = _testName == "ParticleLimit"
-            ? _testA != null && _testA.IsRunning
-            : _isRecording;
+        bool running;
 
-        _startStopLabel.text = running ? "Stop" : "Start";
+        if (_testName == "ParticleLimit")
+        {
+            running = _testA != null && _testA.IsRunning;
+        }
+        else
+        {
+            running = _testB != null && _testB.IsRunning;
+        }
+
+        if (running)
+        {
+            _startStopLabel.text = "Stop";
+        }
+        else
+        {
+            _startStopLabel.text = "Start";
+        }
     }
 }

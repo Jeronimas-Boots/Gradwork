@@ -16,7 +16,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
     [SerializeField, Min(0f)] private float _lambdaEpsilon = 100f;
 
     [SerializeField] private FluidBox _fluidBox;
-    [SerializeField] private SpatulaSdfBinding _spatulaSdf;
+    [SerializeField] private SpatulaSdfBinding[] _collisonSdf;
 
     private NeighbourGrid _grid;
 
@@ -33,6 +33,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
     private int _applyPositionDeltasKernel = -1;
     private int _updateVelocitiesKernel = -1;
     private int _applyXsphViscosityKernel = -1;
+    private int _resolveSdfCollisionKernel = -1;
 
     private ComputeShader _cachedSolverShader;
     private ComputeShader _cachedGridShader;
@@ -238,6 +239,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
                 _solverShader.FindKernel("UpdatePositionsAndVelocities");
             _applyXsphViscosityKernel =
                 _solverShader.FindKernel("ApplyXsphViscosity");
+            _resolveSdfCollisionKernel = _solverShader.FindKernel("ResolveSdfCollision");
         }
 
         float cellSize = Mathf.Max(Config.SmoothingRadius, 0.0001f);
@@ -345,8 +347,9 @@ public sealed class PbfSimulation : SharedFluidSimulation
             Dispatch(_computePositionDeltasKernel);
 
             BindParticleBuffers(_applyPositionDeltasKernel);
-            _spatulaSdf?.Bind(_solverShader, _applyPositionDeltasKernel);
             Dispatch(_applyPositionDeltasKernel);
+
+            ResolveCollisionSdfs();
         }
 
         // Rebuild using the final corrected positions for the XSPH pass.
@@ -415,5 +418,23 @@ public sealed class PbfSimulation : SharedFluidSimulation
         _cachedGridShader = null;
         _cachedScanShader = null;
         _gridCellSize = 0f;
+    }
+
+    private void ResolveCollisionSdfs()
+    {
+        if (_collisonSdf == null)
+            return;
+
+        foreach (SpatulaSdfBinding binding in _collisonSdf)
+        {
+            if (binding == null ||
+                !binding.Bind(_solverShader, _resolveSdfCollisionKernel))
+            {
+                continue;
+            }
+
+            BindParticleBuffers(_resolveSdfCollisionKernel);
+            Dispatch(_resolveSdfCollisionKernel);
+        }
     }
 }
