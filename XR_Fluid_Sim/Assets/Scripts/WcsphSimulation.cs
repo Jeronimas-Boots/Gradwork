@@ -14,6 +14,9 @@ public sealed class WcsphSimulation : SharedFluidSimulation
     [SerializeField, Min(1.01f)] private float _taitExponent = 7f;
     [SerializeField, Range(0.01f, 0.5f)] private float _cflSafety = 0.25f;
 
+    [SerializeField, Range(0f, 1f)]
+    private float _sdfCollisionVelocityScale = 0.25f;
+
     [SerializeField] private FluidBox _fluidBox;
     [SerializeField] private SpatulaSdfBinding[] _collisonSdf;
 
@@ -519,6 +522,7 @@ public sealed class WcsphSimulation : SharedFluidSimulation
         _solverShader.SetFloat("taitExponent", _taitExponent);
         _solverShader.SetFloat("kinematicViscosity", Config.Viscosity);
         _solverShader.SetFloat("timestep", timestep);
+        _solverShader.SetFloat("sdfCollisionVelocityScale", Mathf.Clamp01(_sdfCollisionVelocityScale));
         _solverShader.SetVector("gravity", Config.Gravity);
         _solverShader.SetVector("wallMin", _particles.ConfinementMin);
         _solverShader.SetVector("wallMax", _particles.ConfinementMax);

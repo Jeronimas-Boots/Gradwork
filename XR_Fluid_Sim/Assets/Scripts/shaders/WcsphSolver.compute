@@ -18,6 +18,7 @@ float soundSpeed;
 float taitExponent;
 float kinematicViscosity;
 float timestep;
+float sdfCollisionVelocityScale;
 float3 gravity;
 
 float ComputeTaitPressure(float density)
@@ -214,8 +215,7 @@ void ResolveSdfCollision(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     if (ResolveSpatulaCollision(particle.position))
     {
-        particle.velocity +=
-            (particle.position - positionBeforeCollision) / timestep;
+        particle.velocity += sdfCollisionVelocityScale * (particle.position - positionBeforeCollision) / timestep;
     }
 
     ConstrainFluidBox(particle.position, particle.velocity);

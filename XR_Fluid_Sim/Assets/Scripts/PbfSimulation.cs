@@ -14,6 +14,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
 
     [SerializeField, Min(1)] private int _solverIterations = 4;
     [SerializeField, Min(0f)] private float _lambdaEpsilon = 100f;
+    [SerializeField, Range(0f, 1f)] private float _xsphCoefficient = 0.1f;
 
     [SerializeField] private FluidBox _fluidBox;
     [SerializeField] private SpatulaSdfBinding[] _collisonSdf;
@@ -284,7 +285,7 @@ public sealed class PbfSimulation : SharedFluidSimulation
         _solverShader.SetFloat("timestep", timestep);
         _solverShader.SetVector("gravity", Config.Gravity);
         _solverShader.SetFloat("lambdaEpsilon", Mathf.Max(_lambdaEpsilon, 0.000001f));
-        _solverShader.SetFloat("xsphCoefficient", Mathf.Clamp01(Config.Viscosity));
+        _solverShader.SetFloat("xsphCoefficient", Mathf.Clamp01(_xsphCoefficient));
         _solverShader.SetVector("wallMin", _particles.ConfinementMin);
         _solverShader.SetVector("wallMax", _particles.ConfinementMax);
         _solverShader.SetInt(
