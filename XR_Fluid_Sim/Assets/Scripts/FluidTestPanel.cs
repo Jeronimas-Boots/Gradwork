@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -21,8 +22,10 @@ public sealed class FluidTestPanel : MonoBehaviour
     [SerializeField] private Button _removeParticlesButton;
     [SerializeField] private Button _addParticlesButton;
     [SerializeField] private Button _startStopButton;
+    [SerializeField] private TMP_Text _particleCountLabel;
 
-    private Text _startStopLabel;
+    private TMP_Text _startStopLabel;
+    private int _displayedParticleCount = -1;
     private string _testName = "ParticleLimit";
 
     private void Start()
@@ -34,7 +37,7 @@ public sealed class FluidTestPanel : MonoBehaviour
         _addParticlesButton.onClick.AddListener(AddParticles);
         _startStopButton.onClick.AddListener(ToggleTest);
 
-        _startStopLabel = _startStopButton.GetComponentInChildren<Text>(true);
+        _startStopLabel = _startStopButton.GetComponentInChildren<TMP_Text>(true);
 
         if (_testA != null)
             _testA.RunningChanged += OnTestRunningChanged;
@@ -43,7 +46,14 @@ public sealed class FluidTestPanel : MonoBehaviour
             _testB.RunningChanged += OnTestRunningChanged;
 
         ResetSimulation(_solverToggle.isOn);
+        UpdateParticleCountLabel();
         UpdateStartStopLabel();
+    }
+
+    private void Update()
+    {
+        // Tests can change the particle count independently of this panel.
+        UpdateParticleCountLabel();
     }
 
     private void OnDestroy()
@@ -107,6 +117,7 @@ public sealed class FluidTestPanel : MonoBehaviour
             return;
 
         _particles.Initialize(newCount);
+        UpdateParticleCountLabel();
         Debug.Log($"Particle count set to {newCount}. Simulation reset.");
     }
 
@@ -119,6 +130,8 @@ public sealed class FluidTestPanel : MonoBehaviour
 
         _pbf.enabled = usePbf;
         _wcsph.enabled = !usePbf;
+
+        UpdateParticleCountLabel();
     }
 
     private void ToggleTest()
@@ -167,6 +180,20 @@ public sealed class FluidTestPanel : MonoBehaviour
         UpdateStartStopLabel();
     }
 
+    private void UpdateParticleCountLabel()
+    {
+        if (_particleCountLabel == null || _particles == null)
+            return;
+
+        int currentCount = _particles.Count;
+
+        if (currentCount == _displayedParticleCount)
+            return;
+
+        _displayedParticleCount = currentCount;
+        _particleCountLabel.text = $"Particles: {currentCount:N0}";
+    }
+
     private void UpdateStartStopLabel()
     {
         if (_startStopLabel == null)
@@ -183,13 +210,6 @@ public sealed class FluidTestPanel : MonoBehaviour
             running = _testB != null && _testB.IsRunning;
         }
 
-        if (running)
-        {
-            _startStopLabel.text = "Stop";
-        }
-        else
-        {
-            _startStopLabel.text = "Start";
-        }
+        _startStopLabel.text = running ? "Stop" : "Start";
     }
 }

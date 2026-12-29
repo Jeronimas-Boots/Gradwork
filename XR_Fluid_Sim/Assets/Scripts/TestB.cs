@@ -98,6 +98,16 @@ public sealed class TestB : MonoBehaviour
         int particleCount = _particles.Count;
         int stageCount = Mathf.Max(2, _speedStages);
 
+        StopActions();
+
+        _pbf.enabled = false;
+        _wcsph.enabled = false;
+
+        _particles.Initialize(particleCount);
+
+        _pbf.enabled = usePbf;
+        _wcsph.enabled = !usePbf;
+
         foreach (ActionType action in Enum.GetValues(typeof(ActionType)))
         {
             GetSpeedRange(action, out float minSpeed, out float maxSpeed);
@@ -109,7 +119,6 @@ public sealed class TestB : MonoBehaviour
                     maxSpeed,
                     stage / (float)(stageCount - 1));
 
-                PrepareStage(particleCount, usePbf);
                 StartAction(action, speed);
 
                 yield return new WaitForSecondsRealtime(_warmupSeconds);

@@ -50,8 +50,11 @@ public sealed class TestA : MonoBehaviour
             return;
         }
 
-        if (_particles.Count > _maximumParticleCount)
+        if (_particleStep > _maximumParticleCount)
+        {
+            Debug.LogError("Test A particle step cannot exceed the maximum particle count.");
             return;
+        }
 
         _runId = Guid.NewGuid().ToString("N");
 
@@ -75,7 +78,7 @@ public sealed class TestA : MonoBehaviour
 
     private IEnumerator Run(bool usePbf)
     {
-        int count = _particles.Count;
+        int count = _particleStep;
 
         while (true)
         {
