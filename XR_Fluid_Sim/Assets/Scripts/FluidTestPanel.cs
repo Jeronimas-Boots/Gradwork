@@ -13,6 +13,8 @@ public sealed class FluidTestPanel : MonoBehaviour
     [SerializeField, Min(1)] private int _particleStep = 100;
     [SerializeField, Min(1)] private int _maximumParticleCount = 100000;
 
+    [SerializeField] private TestA _testA;
+
     [Header("Panel controls")]
     [SerializeField] private Toggle _solverToggle;
     [SerializeField] private Button _particleLimitButton;
@@ -38,6 +40,7 @@ public sealed class FluidTestPanel : MonoBehaviour
         _startStopButton.onClick.AddListener(ToggleRecording);
 
         _startStopLabel = _startStopButton.GetComponentInChildren<Text>(true);
+        _testA.RunningChanged += OnTestARunningChanged;
 
         // Apply the Inspector's initial toggle state and start with a fresh simulation.
         ResetSimulation(_solverToggle.isOn);
@@ -58,6 +61,7 @@ public sealed class FluidTestPanel : MonoBehaviour
         _removeParticlesButton.onClick.RemoveListener(RemoveParticles);
         _addParticlesButton.onClick.RemoveListener(AddParticles);
         _startStopButton.onClick.RemoveListener(ToggleRecording);
+        _testA.RunningChanged -= OnTestARunningChanged;
     }
 
     private void OnSolverChanged(bool usePbf)
@@ -118,6 +122,23 @@ public sealed class FluidTestPanel : MonoBehaviour
 
     private void ToggleRecording()
     {
+        if (_testName == "ParticleLimit")
+        {
+            if (_testA == null)
+            {
+                Debug.LogError("Assign TestA in the Inspector.");
+                return;
+            }
+
+            if (_testA.IsRunning)
+                _testA.Cancel();
+            else
+                _testA.Begin(_solverToggle.isOn);
+
+            UpdateStartStopLabel();
+            return;
+        }
+
         if (_isRecording)
             StopRecording();
         else
@@ -214,9 +235,20 @@ public sealed class FluidTestPanel : MonoBehaviour
         }
     }
 
+    private void OnTestARunningChanged(bool isRunning)
+    {
+        UpdateStartStopLabel();
+    }
+
     private void UpdateStartStopLabel()
     {
-        if (_startStopLabel != null)
-            _startStopLabel.text = _isRecording ? "Stop" : "Start";
+        if (_startStopLabel == null)
+            return;
+
+        bool running = _testName == "ParticleLimit"
+            ? _testA != null && _testA.IsRunning
+            : _isRecording;
+
+        _startStopLabel.text = running ? "Stop" : "Start";
     }
 }
